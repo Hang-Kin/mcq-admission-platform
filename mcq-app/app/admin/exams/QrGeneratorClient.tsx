@@ -20,6 +20,12 @@ import { Label } from "@/components/ui/label";
 
 import { fieldClassName } from "../students/fieldClass";
 import { formatIntakeLabel } from "../students/intakeLabel";
+import {
+  chosenIntake,
+  intakesFromStudents,
+  isPendingStudent,
+  studentsInIntake,
+} from "./intakeSelect";
 import { API_ERROR_COPY, validateGeneratePicker } from "./qrValidation";
 import type { QrStudent, QuestionSetOption } from "./qrTypes";
 
@@ -56,10 +62,6 @@ function statusLabel(status: QrStudent["instanceStatus"], plainLanguage: boolean
   }
 }
 
-function isPendingForExam(student: QrStudent) {
-  return student.instanceStatus === "none" || student.instanceStatus === "pending";
-}
-
 export function QrGeneratorClient({
   examId,
   students,
@@ -75,16 +77,12 @@ export function QrGeneratorClient({
   plainLanguage?: boolean;
   primaryAction?: "create" | "print" | "none";
 }) {
-  const intakes = useMemo(() => {
-    const values = new Set<string>();
-    for (const student of students) {
-      if (student.intake && formatIntakeLabel(student.intake)) values.add(student.intake);
-    }
-    return [...values].sort((a, b) => b.localeCompare(a));
-  }, [students]);
-
-  const [intake, setIntake] = useState(intakes[0] ?? "");
-  const visible = intake ? students.filter((student) => student.intake === intake) : students;
+  const intakes = useMemo(() => intakesFromStudents(students), [students]);
+  // Remember a choice only. The value shown is derived so a roster change
+  // cannot keep filtering on an intake that is no longer in the menu.
+  const [picked, setPicked] = useState<string | null>(null);
+  const intake = chosenIntake(intakes, picked);
+  const visible = studentsInIntake(students, intake);
 
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [selectedSets, setSelectedSets] = useState<string[]>(
@@ -112,11 +110,15 @@ export function QrGeneratorClient({
   }
 
   function selectAllPending() {
-    setSelectedStudentIds(visible.filter(isPendingForExam).map((student) => student.id));
+    setSelectedStudentIds(
+      visible
+        .filter((student) => isPendingStudent(student.instanceStatus))
+        .map((student) => student.id),
+    );
   }
 
   function changeIntake(value: string) {
-    setIntake(value);
+    setPicked(chosenIntake(intakes, value));
     setSelectedStudentIds([]);
     setError(null);
     setMessage(null);
@@ -249,7 +251,7 @@ export function QrGeneratorClient({
             <ul className="space-y-3">
               {visible.map((student) => {
                 const id = `student-${student.id}`;
-                const blocked = !isPendingForExam(student);
+                const blocked = !isPendingStudent(student.instanceStatus);
                 return (
                   <li key={student.id} className="flex items-start gap-3">
                     <Checkbox
