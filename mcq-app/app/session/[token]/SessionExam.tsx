@@ -10,6 +10,12 @@ import {
 } from "@/components/ui/card";
 import { createClient } from "@/lib/supabase/client";
 
+import {
+  answersOnQuestionChange,
+  dropPendingAnswer,
+  queuePendingAnswer,
+  takePendingAnswers,
+} from "./answerSaveQueue";
 import { ExamChrome } from "./ExamChrome";
 import { ExamCopy } from "./ExamCopy";
 import { bindExamLeaveGuard } from "./examLeaveGuard";
@@ -155,6 +161,9 @@ export function SessionExam({ token }: { token: string }) {
   const sessionIdRef = useRef<string | null>(null);
   const answersRef = useRef<Record<string, string>>({});
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingAnswersRef = useRef<Map<string, string>>(new Map());
+  const saveChainRef = useRef<Promise<void>>(Promise.resolve());
+  const flushAnswersRef = useRef<(() => Promise<void>) | null>(null);
   const submittingRef = useRef(false);
   const examStoppedRef = useRef(false);
   const advancingRef = useRef(false);
@@ -186,6 +195,7 @@ export function SessionExam({ token }: { token: string }) {
 
   const stopExam = useCallback((code: RpcErrorCode) => {
     examStoppedRef.current = true;
+    pendingAnswersRef.current = new Map();
     if (debounceRef.current) {
       clearTimeout(debounceRef.current);
       debounceRef.current = null;
@@ -326,10 +336,7 @@ export function SessionExam({ token }: { token: string }) {
 
       submittingRef.current = true;
       setSubmitBusy(true);
-      if (debounceRef.current) {
-        clearTimeout(debounceRef.current);
-        debounceRef.current = null;
-      }
+      await flushAnswersRef.current?.();
 
       const { data, error } = await supabase.rpc("submit_exam", {
         p_token: token,
@@ -430,10 +437,7 @@ export function SessionExam({ token }: { token: string }) {
     advancingRef.current = true;
     setAdvanceBusy(true);
     setFinishConfirmOpen(false);
-    if (debounceRef.current) {
-      clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-    }
+    await flushAnswersRef.current?.();
 
     const { data, error } = await supabase.rpc("advance_section", {
       p_token: token,
@@ -509,65 +513,113 @@ export function SessionExam({ token }: { token: string }) {
     submitted,
   ]);
 
+  const deliverAnswer = useCallback(
+    async (questionId: string, value: string, sessionId: string) => {
+      const { data, error } = await supabase.rpc("submit_answer", {
+        p_token: token,
+        p_session_id: sessionId,
+        p_question_id: questionId,
+        p_answer: value,
+      });
+      const payload = parseRpcPayload(data);
+      if (examStoppedRef.current) return;
+      if (error || !payload || payload.ok === false) {
+        const rawCode = extractErrorCode(
+          payload && payload.ok === false ? payload : null,
+          error,
+        );
+        if (rawCode === "section_locked") {
+          setSectionNotice(SECTION_LOCKED_MESSAGE);
+          setAutosave("idle");
+          void resyncSession();
+          return;
+        }
+        if (rawCode === "expired" && sectionIndexRef.current !== null) {
+          forgetResume({ error: rawCode, submitted: true });
+          setSubmitted(true);
+          setAutosave("idle");
+          return;
+        }
+        const code = classifyError(rawCode);
+        if (
+          code === "invalid_token" ||
+          code === "expired" ||
+          code === "already_submitted" ||
+          code === "session_already_active" ||
+          code === "not_in_progress" ||
+          code === "question_not_assigned" ||
+          code === "invalid_session_id"
+        ) {
+          forgetResume({ error: rawCode });
+          stopExam(code);
+          return;
+        }
+        setAutosave("error");
+        return;
+      }
+      setSectionNotice(null);
+      if (pendingAnswersRef.current.size === 0) setAutosave("saved");
+    },
+    [forgetResume, resyncSession, stopExam, supabase, token],
+  );
+
+  const sendSaves = useCallback(
+    (saves: { questionId: string; value: string }[]) => {
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
+      const sessionId = sessionIdRef.current;
+      if (!sessionId || examStoppedRef.current || saves.length === 0) {
+        return saveChainRef.current;
+      }
+      setAutosave("saving");
+      let chain = saveChainRef.current;
+      for (const save of saves) {
+        const questionId = save.questionId;
+        const value = save.value;
+        chain = chain.then(
+          () => deliverAnswer(questionId, value, sessionId),
+          () => deliverAnswer(questionId, value, sessionId),
+        );
+      }
+      const settled = chain.then(
+        () => undefined,
+        () => undefined,
+      );
+      saveChainRef.current = settled;
+      return settled;
+    },
+    [deliverAnswer],
+  );
+
   const saveAnswer = useCallback(
     (questionId: string, value: string) => {
       if (examStoppedRef.current || submitted) return;
       const sessionId = sessionIdRef.current;
       if (!sessionId) return;
 
-      if (debounceRef.current) {
-        clearTimeout(debounceRef.current);
-      }
+      pendingAnswersRef.current = queuePendingAnswer(
+        pendingAnswersRef.current,
+        questionId,
+        value,
+      );
+      if (debounceRef.current) clearTimeout(debounceRef.current);
       setAutosave("saving");
-      debounceRef.current = setTimeout(async () => {
-        const { data, error } = await supabase.rpc("submit_answer", {
-          p_token: token,
-          p_session_id: sessionId,
-          p_question_id: questionId,
-          p_answer: value,
-        });
-        const payload = parseRpcPayload(data);
-        if (examStoppedRef.current) return;
-        if (error || !payload || payload.ok === false) {
-          const rawCode = extractErrorCode(
-            payload && payload.ok === false ? payload : null,
-            error,
-          );
-          if (rawCode === "section_locked") {
-            setSectionNotice(SECTION_LOCKED_MESSAGE);
-            setAutosave("idle");
-            void resyncSession();
-            return;
-          }
-          if (rawCode === "expired" && sectionIndexRef.current !== null) {
-            forgetResume({ error: rawCode, submitted: true });
-            setSubmitted(true);
-            setAutosave("idle");
-            return;
-          }
-          const code = classifyError(rawCode);
-          if (
-            code === "invalid_token" ||
-            code === "expired" ||
-            code === "already_submitted" ||
-            code === "session_already_active" ||
-            code === "not_in_progress" ||
-            code === "question_not_assigned" ||
-            code === "invalid_session_id"
-          ) {
-            forgetResume({ error: rawCode });
-            stopExam(code);
-            return;
-          }
-          setAutosave("error");
-          return;
-        }
-        setSectionNotice(null);
-        setAutosave("saved");
+      debounceRef.current = setTimeout(() => {
+        const taken = takePendingAnswers(pendingAnswersRef.current);
+        pendingAnswersRef.current = taken.pending;
+        void sendSaves(taken.saves);
       }, 800);
     },
-    [forgetResume, resyncSession, stopExam, submitted, supabase, token],
+    [sendSaves, submitted],
   );
+
+  flushAnswersRef.current = async () => {
+    const taken = takePendingAnswers(pendingAnswersRef.current);
+    pendingAnswersRef.current = taken.pending;
+    await sendSaves(taken.saves);
+  };
 
   useEffect(() => {
     if (loading || blockingError || submitted) return;
@@ -602,9 +654,13 @@ export function SessionExam({ token }: { token: string }) {
   function goToQuestion(next: number) {
     if (advanceBusy || submitBusy) return;
     const last = Math.max(0, total - 1);
+    const bounded = Math.min(last, Math.max(0, next));
     setFinishConfirmOpen(false);
     setConfirmOpen(false);
-    setIndex(Math.min(last, Math.max(0, next)));
+    const change = answersOnQuestionChange(pendingAnswersRef.current, index, bounded);
+    pendingAnswersRef.current = change.pending;
+    if (change.saves.length > 0) void sendSaves(change.saves);
+    setIndex(bounded);
   }
 
   if (loading) {
@@ -691,11 +747,15 @@ export function SessionExam({ token }: { token: string }) {
       saveAnswer(question.id, result.answer);
       return;
     }
-    if (debounceRef.current) {
+    pendingAnswersRef.current = dropPendingAnswer(
+      pendingAnswersRef.current,
+      question.id,
+    );
+    if (pendingAnswersRef.current.size === 0 && debounceRef.current) {
       clearTimeout(debounceRef.current);
       debounceRef.current = null;
     }
-    setAutosave("idle");
+    if (pendingAnswersRef.current.size === 0) setAutosave("idle");
   }
 
   return (

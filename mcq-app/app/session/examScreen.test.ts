@@ -9,6 +9,7 @@ import { Window } from "happy-dom";
 import {
   canFinishSection,
   canSubmitExam,
+  isMathOrChineseSection,
   unansweredCount,
 } from "./[token]/examProgress.ts";
 import {
@@ -58,6 +59,19 @@ const sectionA = {
 };
 
 const sectionB = { ...sectionA, id: "sec-b", label: "Section B", index: 1, position: 1, isLast: true };
+
+test("Math and Chinese sections are the ones that remind about blanks", () => {
+  const math = questions.map((question) => ({ ...question, subject: "Math" }));
+  const chinese = questions.map((question) => ({ ...question, subject: "Chinese" }));
+  const english = questions.map((question) => ({ ...question, subject: "English" }));
+  assert.equal(isMathOrChineseSection({ label: "Paper 1" }, math), true);
+  assert.equal(isMathOrChineseSection({ label: "Paper 2" }, chinese), true);
+  assert.equal(isMathOrChineseSection({ label: "Math" }, english), true);
+  assert.equal(isMathOrChineseSection({ label: "Chinese" }, questions), true);
+  assert.equal(isMathOrChineseSection({ label: "English" }, english), false);
+  assert.equal(isMathOrChineseSection({ label: "Section A" }, questions), false);
+  assert.equal(isMathOrChineseSection(null, math), false);
+});
 
 test("unanswered questions ignore blanks and keep a real zero", () => {
   assert.equal(
@@ -176,6 +190,7 @@ function labels(root: ParentNode) {
 type HarnessOptions = {
   section: typeof sectionA | null;
   answers: Record<string, string>;
+  questions?: typeof questions;
   onConfirmFinish?: () => void;
   onConfirmSubmit?: () => void;
 };
@@ -184,8 +199,9 @@ function Harness(options: HarnessOptions) {
   const [index, setIndex] = useState(0);
   const [finishOpen, setFinishOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
+  const paper = options.questions ?? questions;
   return createElement(ExamChrome, {
-    questions,
+    questions: paper,
     index,
     answers: options.answers,
     section: options.section,
@@ -199,7 +215,7 @@ function Harness(options: HarnessOptions) {
     fraction: null,
     onSelectQuestion: setIndex,
     onPrevious: () => setIndex((current) => Math.max(0, current - 1)),
-    onNext: () => setIndex((current) => Math.min(questions.length - 1, current + 1)),
+    onNext: () => setIndex((current) => Math.min(paper.length - 1, current + 1)),
     onAnswer: () => {},
     onFractionPart: () => {},
     onOpenFinish: () => setFinishOpen(true),
@@ -345,5 +361,81 @@ test("final submit is only on the last question and counts blanks", async () => 
   assert.ok(again);
   await click(again, "Submit now");
   assert.equal(submitted, 1);
+  await view.unmount();
+});
+
+test("Math and Chinese sections name missing answers, then go back or submit anyway", async () => {
+  for (const label of ["Math", "Chinese"]) {
+    let confirmed = 0;
+    const view = await mount({
+      section: { ...sectionA, label, isLast: false },
+      answers: { q1: "4" },
+      onConfirmFinish: () => {
+        confirmed += 1;
+      },
+    });
+
+    await click(view.container, "3");
+    await click(view.container, `Finish ${label}`);
+    const dialog = view.container.querySelector("[role='dialog']");
+    assert.ok(dialog);
+    const dialogText = dialog.textContent ?? "";
+    assert.match(dialogText, /Some questions have no answer/);
+    assert.match(dialogText, /2 questions are not answered/);
+    assert.match(dialogText, /Go back to answer them, or submit anyway/);
+    assert.equal(dialog.querySelector("button .shell-zh")?.textContent, "返回");
+    const submitAnyway = buttonByText(dialog, "Submit anyway");
+    assert.equal(submitAnyway?.querySelector(".shell-zh")?.textContent, "仍然交卷");
+    assert.equal(dialogText.includes("有 2 題未作答"), true);
+
+    await click(dialog, "Go back");
+    assert.equal(confirmed, 0);
+    assert.equal(view.container.querySelector("[role='dialog']"), null);
+
+    await click(view.container, `Finish ${label}`);
+    const again = view.container.querySelector("[role='dialog']");
+    assert.ok(again);
+    await click(again, "Submit anyway");
+    assert.equal(confirmed, 1);
+    await view.unmount();
+  }
+});
+
+test("a Math section with every answer shows no missing reminder", async () => {
+  const view = await mount({
+    section: { ...sectionB, label: "Math" },
+    answers: { q1: "4", q2: "一石二鳥", q3: "done" },
+  });
+  await click(view.container, "3");
+  await click(view.container, "Finish Math");
+  const dialog = view.container.querySelector("[role='dialog']");
+  assert.ok(dialog);
+  const dialogText = dialog.textContent ?? "";
+  assert.match(dialogText, /You cannot return to this section\. Finish now\?/);
+  assert.match(dialogText, /This submits the exam/);
+  assert.doesNotMatch(dialogText, /not answered/);
+  assert.doesNotMatch(dialogText, /Some questions have no answer/);
+  assert.equal(buttonByText(dialog, "Submit anyway"), null);
+  assert.equal(buttonByText(dialog, "Go back"), null);
+  assert.ok(buttonByText(dialog, "Finish now"));
+  await view.unmount();
+});
+
+test("an English section keeps the ordinary finish dialog when answers are blank", async () => {
+  const english = questions.map((question) => ({ ...question, subject: "English" }));
+  const view = await mount({
+    section: { ...sectionA, label: "English" },
+    answers: { q1: "4" },
+    questions: english,
+  });
+  await click(view.container, "3");
+  await click(view.container, "Finish English");
+  const dialog = view.container.querySelector("[role='dialog']");
+  assert.ok(dialog);
+  const dialogText = dialog.textContent ?? "";
+  assert.match(dialogText, /2 questions are not answered/);
+  assert.match(dialogText, /Finish now/);
+  assert.equal(buttonByText(dialog, "Submit anyway"), null);
+  assert.equal(buttonByText(dialog, "Go back"), null);
   await view.unmount();
 });
