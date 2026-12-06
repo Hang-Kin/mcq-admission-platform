@@ -30,6 +30,26 @@ export function unansweredCount(
   return count;
 }
 
+/** Math and Chinese sections remind before a finish that still has blanks. */
+export function isMathOrChineseSection(
+  section: { label: string } | null,
+  questions: readonly { subject?: string | null }[],
+): boolean {
+  if (!section) return false;
+  const label = section.label.trim();
+  if (label === "Math" || label === "Chinese") return true;
+
+  let found: "Math" | "Chinese" | null = null;
+  for (const question of questions) {
+    const subject = question.subject?.trim() ?? "";
+    if (!subject) continue;
+    if (subject !== "Math" && subject !== "Chinese") return false;
+    if (found && found !== subject) return false;
+    found = subject;
+  }
+  return found !== null;
+}
+
 export function canFinishSection(
   index: number,
   total: number,

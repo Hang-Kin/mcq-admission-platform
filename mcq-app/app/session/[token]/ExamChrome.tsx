@@ -21,6 +21,7 @@ import {
   canFinishSection,
   canSubmitExam,
   isBlankAnswer,
+  isMathOrChineseSection,
   unansweredCount,
   type SessionQuestion,
 } from "./examProgress";
@@ -193,7 +194,15 @@ export function ExamChrome({
   const hasSection = section !== null;
   const showFinish = canFinishSection(index, total, hasSection);
   const showSubmit = canSubmitExam(index, total, hasSection);
-  const unansweredCopy = unansweredCountCopy(unansweredCount(questions, answers));
+  const missingCount = unansweredCount(questions, answers);
+  const missingCopy =
+    isMathOrChineseSection(section, questions) && missingCount > 0
+      ? unansweredCountCopy(missingCount)
+      : null;
+  const showMissingReminder = missingCopy !== null;
+  const unansweredCopy = showMissingReminder
+    ? null
+    : unansweredCountCopy(missingCount);
   const unanswered = unansweredCopy ? (
     <ExamCopy en={unansweredCopy.en} zh={unansweredCopy.zh} />
   ) : null;
@@ -445,12 +454,55 @@ export function ExamChrome({
       {finishConfirmOpen && showFinish && section ? (
         <ConfirmDialog
           titleId="finish-section-title"
-          title={<ExamCopy en={examLabels.finishTitle} zh={examLabelsZh.finishTitle} />}
-          body={<ExamCopy en={examLabels.finishBody} zh={examLabelsZh.finishBody} />}
-          extra={section.isLast ? <ExamCopy en={examLabels.finishSubmitsExam} zh={examLabelsZh.finishSubmitsExam} /> : null}
+          title={
+            showMissingReminder ? (
+              <ExamCopy en={examLabels.missingTitle} zh={examLabelsZh.missingTitle} />
+            ) : (
+              <ExamCopy en={examLabels.finishTitle} zh={examLabelsZh.finishTitle} />
+            )
+          }
+          body={
+            showMissingReminder ? (
+              <ExamCopy en={missingCopy.en} zh={missingCopy.zh} />
+            ) : (
+              <ExamCopy en={examLabels.finishBody} zh={examLabelsZh.finishBody} />
+            )
+          }
+          extra={
+            showMissingReminder ? (
+              <>
+                <ExamCopy en={examLabels.missingHint} zh={examLabelsZh.missingHint} />
+                {section.isLast ? (
+                  <>
+                    {" "}
+                    <ExamCopy
+                      en={examLabels.finishSubmitsExam}
+                      zh={examLabelsZh.finishSubmitsExam}
+                    />
+                  </>
+                ) : null}
+              </>
+            ) : section.isLast ? (
+              <ExamCopy en={examLabels.finishSubmitsExam} zh={examLabelsZh.finishSubmitsExam} />
+            ) : null
+          }
           unanswered={unanswered}
-          cancelLabel={<ExamCopy en={examLabels.cancel} zh={examLabelsZh.cancel} />}
-          confirmLabel={advanceBusy ? <ExamCopy en={examLabels.finishing} zh={examLabelsZh.finishing} /> : <ExamCopy en={examLabels.finishNow} zh={examLabelsZh.finishNow} />}
+          cancelLabel={
+            showMissingReminder ? (
+              <ExamCopy en={examLabels.goBack} zh={examLabelsZh.goBack} />
+            ) : (
+              <ExamCopy en={examLabels.cancel} zh={examLabelsZh.cancel} />
+            )
+          }
+          confirmLabel={
+            advanceBusy ? (
+              <ExamCopy en={examLabels.finishing} zh={examLabelsZh.finishing} />
+            ) : showMissingReminder ? (
+              <ExamCopy en={examLabels.submitAnyway} zh={examLabelsZh.submitAnyway} />
+            ) : (
+              <ExamCopy en={examLabels.finishNow} zh={examLabelsZh.finishNow} />
+            )
+          }
           busy={advanceBusy}
           onCancel={onCancelFinish}
           onConfirm={onConfirmFinish}

@@ -59,6 +59,10 @@ export const examLabels = {
   sectionLocked: SECTION_LOCKED_MESSAGE,
   advanceFailed: ADVANCE_FAILED_MESSAGE,
   oneUnanswered: "1 question is not answered",
+  missingTitle: "Some questions have no answer",
+  missingHint: "Go back to answer them, or submit anyway.",
+  goBack: "Go back",
+  submitAnyway: "Submit anyway",
   errors: {
     invalid_token: {
       title: "This link is invalid",
@@ -141,6 +145,10 @@ export const examLabelsZh = {
   sectionLocked: "這個部分已經完成，所以沒有儲存該答案。",
   advanceFailed: "未能完成這個部分。請檢查連線，然後再試一次。",
   oneUnanswered: "有 1 題未作答",
+  missingTitle: "有題目未作答",
+  missingHint: "你可以返回作答，或仍然交卷。",
+  goBack: "返回",
+  submitAnyway: "仍然交卷",
   errors: {
     invalid_token: {
       title: "這個連結無效",
