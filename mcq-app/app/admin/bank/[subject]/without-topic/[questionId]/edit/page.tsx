@@ -1,4 +1,5 @@
 import { T } from "@/app/admin/T";
+import { transferGate } from "@/app/admin/transferGate";
 import { notFound, redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
@@ -23,6 +24,8 @@ export default async function EditUnfiledQuestionPage({
 }: {
   params: Promise<{ subject: string; questionId: string }>;
 }) {
+  const held = await transferGate("/admin/bank");
+  if (held) return held;
   const { subject: subjectParam, questionId } = await params;
   const subject = parseSubject(subjectParam);
   if (!subject) notFound();

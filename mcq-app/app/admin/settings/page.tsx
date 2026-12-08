@@ -1,9 +1,12 @@
 import { T } from "@/app/admin/T";
+import { transferGate } from "@/app/admin/transferGate";
 import { SettingsBody } from "./SettingsBody";
 
 export const instant = false;
 
-export default function SubjectSettingsPage() {
+export default async function SubjectSettingsPage() {
+  const held = await transferGate("/admin/settings");
+  if (held) return held;
   return (
     <main className="space-y-8">
       <div className="max-w-2xl space-y-2">

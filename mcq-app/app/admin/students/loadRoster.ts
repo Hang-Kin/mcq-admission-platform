@@ -82,6 +82,7 @@ export type ExamRecord = {
   mode: string | null;
 };
 
+/** Reads exams.mode when the column exists. Lists do not filter on it. */
 export async function loadExamRows(supabase: SupabaseClient): Promise<{
   exams: ExamRecord[];
   modeReady: boolean;

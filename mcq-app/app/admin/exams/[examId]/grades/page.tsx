@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { isHiddenAdminRoute } from "@/app/admin/hiddenRoutes";
+import { transferGate } from "@/app/admin/transferGate";
 import { Badge } from "@/components/ui/badge";
 import { createClient } from "@/lib/supabase/server";
 
@@ -29,6 +30,8 @@ export default async function ExamGradesPage({
   params: Promise<{ examId: string }>;
 }) {
   const { examId } = await params;
+  const held = await transferGate(`/admin/exams/${examId}/grades`);
+  if (held) return held;
   if (isHiddenAdminRoute(`/admin/exams/${examId}/grades`)) redirect("/admin");
   const supabase = await createClient();
 

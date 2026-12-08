@@ -74,3 +74,12 @@ export function examInMode(
 export function examModeValue(mode: ExamMode): "pre-s1" | "transfer" {
   return mode === "transfer" ? "transfer" : "pre-s1";
 }
+
+export const TRANSFER_EXAM_REFUSED =
+  "Transfer mode does not create exams. It only keeps student profiles and prints labels.";
+
+/** Transfer mode never writes exams.mode. Pre S1 keeps the existing pre-s1 value. */
+export function examInsertMode(mode: ExamMode): "pre-s1" | { error: string } {
+  if (mode === "transfer") return { error: TRANSFER_EXAM_REFUSED };
+  return "pre-s1";
+}

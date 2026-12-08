@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { isHiddenAdminRoute } from "../app/admin/hiddenRoutes.ts";
+import { isTransferHiddenRoute } from "../app/admin/transferRoutes.ts";
 import { t } from "../lib/i18n/index.ts";
-import { renderMenuOutline, staffNavMenu } from "./nav-menu.ts";
+import { renderMenuOutline, staffNavForMode, staffNavMenu } from "./nav-menu.ts";
 
 const REAL_PAGES = new Set([
   "/admin",
@@ -42,6 +43,35 @@ test("menu config renders every group", () => {
     for (const group of section.groups) {
       assert.notEqual(group.label.trim(), "");
       assert.ok(group.href || group.items.length > 0, group.label);
+    }
+  }
+});
+
+test("Pre S1 keeps the full menu and transfer keeps profiles and labels", () => {
+  assert.equal(staffNavForMode("pre-s1"), staffNavMenu);
+  const transfer = staffNavForMode("transfer");
+  assert.deepEqual(
+    transfer.map((section) => section.label),
+    ["Home", "Students"],
+  );
+  const hrefs = transfer.flatMap((section) =>
+    section.groups.flatMap((group) => [group.href, ...group.items.map((item) => item.href)]),
+  );
+  assert.ok(hrefs.includes("/admin/students/labels"));
+  assert.equal(hrefs.includes("/admin/schedule"), false);
+  assert.equal(hrefs.includes("/admin/bank"), false);
+  assert.equal(hrefs.includes("/admin/review"), false);
+  assert.equal(hrefs.includes("/admin/settings"), false);
+  for (const section of transfer) {
+    assert.equal(t(section.labelKey, "en"), section.label);
+    for (const group of section.groups) {
+      assert.equal(t(group.labelKey, "en"), group.label);
+      if (group.href) assert.equal(isTransferHiddenRoute(group.href), false);
+      for (const item of group.items) {
+        assert.equal(t(item.labelKey, "en"), item.label);
+        assert.equal(isHiddenAdminRoute(item.href), false, item.href);
+        assert.equal(isTransferHiddenRoute(item.href), false, item.href);
+      }
     }
   }
 });

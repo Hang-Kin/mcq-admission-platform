@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
 import { isHiddenAdminRoute } from "@/app/admin/hiddenRoutes";
+import { transferGate } from "@/app/admin/transferGate";
 import { studentInMode } from "@/app/admin/examMode";
 import { currentExamMode } from "@/app/admin/exams/examInsert";
 import { resolveSheetOrigin } from "@/app/admin/exams/labelSheet";
@@ -25,6 +26,8 @@ export default async function ExamQrPage({
   params: Promise<{ examId: string }>;
 }) {
   const { examId } = await params;
+  const held = await transferGate(`/admin/exams/${examId}/qr`);
+  if (held) return held;
   if (isHiddenAdminRoute(`/admin/exams/${examId}/qr`)) redirect("/admin");
   const mode = await currentExamMode();
   const supabase = await createClient();

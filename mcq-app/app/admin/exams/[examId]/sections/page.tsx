@@ -20,6 +20,7 @@ import {
   frozenMinutesMessage,
   subjectSettingsMessage,
 } from "../../../schedule/sittingRules";
+import { transferGate } from "@/app/admin/transferGate";
 import { SectionAdminClient, type SectionRow } from "./SectionAdminClient";
 
 export const instant = false;
@@ -29,6 +30,8 @@ export default async function ExamSectionsPage({
 }: {
   params: Promise<{ examId: string }>;
 }) {
+  const held = await transferGate("/admin/exams");
+  if (held) return held;
   const { examId } = await params;
   const supabase = await createClient();
 

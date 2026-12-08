@@ -8,7 +8,8 @@ import { createClient } from "@/lib/supabase/server";
 import { QrGeneratorClient } from "../exams/QrGeneratorClient";
 import { resolveSheetOrigin } from "../exams/labelSheet";
 import { currentExamMode } from "../exams/examInsert";
-import { examInMode, studentInMode } from "../examMode";
+import { studentInMode } from "../examMode";
+import { transferGate } from "../transferGate";
 import { loadExamRows, loadStudentRoster } from "../students/loadRoster";
 import { normalizeInstanceStatus, type QrStudent } from "../exams/qrTypes";
 import { isStartInNext24Hours, nextExamId } from "../homeChecklist";
@@ -69,6 +70,8 @@ export default async function SchedulePage({
 }: {
   searchParams: Promise<{ exam?: string; new?: string; archived?: string }>;
 }) {
+  const held = await transferGate("/admin/schedule");
+  if (held) return held;
   const { exam: examParam, new: newExam, archived: archivedParam } = await searchParams;
   const showArchived = archivedParam === "1";
   const mode = await currentExamMode();
@@ -129,7 +132,7 @@ export default async function SchedulePage({
 
   const slots = (resolvedSlots.data ?? []) as SlotRow[];
   const activeSlotRows = slots.filter((slot) => !slot.archived_at);
-  const exams = examsResult.exams.filter((exam) => examInMode(exam.mode, mode, examsResult.modeReady));
+  const exams = examsResult.exams;
   const draws = drawsResult.error ? [] : ((drawsResult.data ?? []) as DrawRecord[]);
   const lockedIds = new Set(
     (startedResult.error ? [] : (startedResult.data ?? []))
@@ -339,11 +342,6 @@ export default async function SchedulePage({
             ? `${selected.name?.trim() || "Exam"}. Math, then Chinese. Minutes come from Subject settings.`
             : "Name the exam. Math and Chinese are added for you."}
         </p>
-        {mode === "transfer" && !examsResult.modeReady ? (
-          <p className="text-sm text-muted-foreground"><T id="schedule.page.transferExamsWaiting" /></p>
-        ) : mode === "transfer" && exams.length === 0 ? (
-          <p className="text-sm text-muted-foreground"><T id="schedule.page.noTransferExams" /></p>
-        ) : null}
         {exams.length > 1 ? (
           <div className="flex flex-wrap gap-x-4 gap-y-2 pt-2">
             {exams.map((exam) => {

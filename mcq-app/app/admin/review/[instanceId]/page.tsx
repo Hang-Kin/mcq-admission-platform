@@ -12,6 +12,7 @@ import { UUID_RE } from "../../results/ids";
 import { loadReviewSitting } from "../../results/loadReview";
 import { ReviewPaper } from "../../results/ReviewPaper";
 import { requireStaff } from "../../results/staffGate";
+import { transferGate } from "@/app/admin/transferGate";
 import { FinalizeControl } from "../MarkControls";
 
 export const instant = false;
@@ -22,6 +23,8 @@ export default async function ReviewSittingPage({
   params: Promise<{ instanceId: string }>;
 }) {
   const { instanceId } = await params;
+  const held = await transferGate(`/admin/review/${instanceId}`);
+  if (held) return held;
   const staff = await requireStaff();
   if (!staff.ok) {
     return (

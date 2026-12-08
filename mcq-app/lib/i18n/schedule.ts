@@ -252,8 +252,6 @@ const phrases: PhraseMap = {
     "尚未有二維碼的學生會顯示佔位圖。這不是真正的考試連結。",
   ],
   "page.skippedStarted": ["Already started, not on this sheet", "已開始，不會印在這張紙上"],
-  "page.noTransferExams": ["No transfer exams yet.", "尚未有插班考試。"],
-  "page.transferExamsWaiting": ["Transfer exams are waiting for a database update.", "插班考試正在等待資料庫更新。"],
 };
 
 export const schedule: Record<Locale, Record<string, unknown>> = {

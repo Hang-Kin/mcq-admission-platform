@@ -13,7 +13,7 @@ import { ShellText } from "@/components/nav-shell-text";
 import type { ExamMode } from "@/app/admin/examMode";
 
 import { NavBar } from "./nav-bar";
-import { staffNavMenu } from "./nav-menu";
+import { staffNavForMode } from "./nav-menu";
 import { navbarSession, type NavbarSession } from "./nav-session";
 
 const outlineOnPrimary =
@@ -37,9 +37,11 @@ const loadNavbarSession = cache(async (): Promise<NavbarSession> => {
 function SessionControls({
   session,
   layout,
+  examMode,
 }: {
   session: NavbarSession;
   layout: "menu" | "list";
+  examMode: ExamMode;
 }) {
   const stacked = layout === "list";
 
@@ -65,7 +67,7 @@ function SessionControls({
   return (
     <div className={stacked ? "flex flex-col items-stretch gap-3" : "flex items-center gap-2"}>
       {session.staff ? (
-        <AccountMenu email={session.email ?? ""} layout={layout} />
+        <AccountMenu email={session.email ?? ""} layout={layout} examMode={examMode} />
       ) : (
         <span
           className="max-w-[14rem] truncate text-base text-primary-foreground"
@@ -83,24 +85,30 @@ function SessionControls({
   );
 }
 
-async function SessionSlot({ layout }: { layout: "menu" | "list" }) {
+async function SessionSlot({
+  layout,
+  examMode,
+}: {
+  layout: "menu" | "list";
+  examMode: ExamMode;
+}) {
   const session = await loadNavbarSession();
-  return <SessionControls session={session} layout={layout} />;
+  return <SessionControls session={session} layout={layout} examMode={examMode} />;
 }
 
 export function Nav({ examMode = "pre-s1" }: { examMode?: ExamMode }) {
   return (
     <NavBar
-      sections={staffNavMenu}
+      sections={staffNavForMode(examMode)}
       examMode={examMode}
       session={
         <Suspense fallback={null}>
-          <SessionSlot layout="menu" />
+          <SessionSlot layout="menu" examMode={examMode} />
         </Suspense>
       }
       mobileSession={
         <Suspense fallback={null}>
-          <SessionSlot layout="list" />
+          <SessionSlot layout="list" examMode={examMode} />
         </Suspense>
       }
     />

@@ -1,4 +1,5 @@
 import { T } from "@/app/admin/T";
+import { transferGate } from "@/app/admin/transferGate";
 import { notFound } from "next/navigation";
 
 import { BankTrail, WaitingNote } from "../../BankTrail";
@@ -13,6 +14,8 @@ export default async function UnfiledQuestionsPage({
 }: {
   params: Promise<{ subject: string }>;
 }) {
+  const held = await transferGate("/admin/bank");
+  if (held) return held;
   const { subject: subjectParam } = await params;
   const subject = parseSubject(subjectParam);
   if (!subject) notFound();

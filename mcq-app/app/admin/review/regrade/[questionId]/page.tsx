@@ -8,6 +8,7 @@ import { UUID_RE } from "@/app/admin/results/ids";
 import { loadRegrade } from "@/app/admin/results/loadRegrade";
 import { requireStaff } from "@/app/admin/results/staffGate";
 
+import { transferGate } from "@/app/admin/transferGate";
 import { RegradePanel } from "../RegradePanel";
 
 export const instant = false;
@@ -30,6 +31,8 @@ export default async function RegradeQuestionPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { questionId } = await params;
+  const held = await transferGate(`/admin/review/regrade/${questionId}`);
+  if (held) return held;
   const query = await searchParams;
   const staff = await requireStaff();
   if (!staff.ok) {

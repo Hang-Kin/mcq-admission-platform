@@ -1,4 +1,5 @@
 import { T } from "@/app/admin/T";
+import { transferGate } from "@/app/admin/transferGate";
 import { notFound } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
@@ -24,6 +25,8 @@ export default async function EditBankQuestionPage({
 }: {
   params: Promise<{ subject: string; topic: string; questionId: string }>;
 }) {
+  const held = await transferGate("/admin/bank");
+  if (held) return held;
   const { subject: subjectParam, topic: topicParam, questionId } = await params;
   const subject = parseSubject(subjectParam);
   const topic = validateTopicName(decodeTopicParam(topicParam));

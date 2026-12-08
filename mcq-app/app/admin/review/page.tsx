@@ -1,6 +1,8 @@
 import { T } from "@/app/admin/T";
 import Link from "next/link";
 
+import { transferGate } from "@/app/admin/transferGate";
+
 import { loadTopicLineLookup } from "@/app/admin/bank/loadTopicLines";
 import { INTAKE_WAITING_READ, isMissingSchema } from "@/app/admin/students/schemaError";
 import { QuestionInstructionBlock } from "@/components/QuestionInstructionBlock";
@@ -176,6 +178,8 @@ function marker(isCorrect: boolean | null) {
 }
 
 export default async function ReviewQueuePage() {
+  const held = await transferGate("/admin/review");
+  if (held) return held;
   const staff = await requireStaff();
   if (!staff.ok) {
     return (
