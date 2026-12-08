@@ -1,11 +1,14 @@
 import { T } from "@/app/admin/T";
 import { notFound } from "next/navigation";
 
+import { createClient } from "@/lib/supabase/server";
+
 import { deleteBankQuestion, updateBankQuestion } from "../../../../actions";
 import { BankQuestionForm } from "../../../../BankQuestionForm";
 import { BankTrail } from "../../../../BankTrail";
 import { DeleteBankQuestionButton } from "../../../../DeleteBankQuestionButton";
 import { loadQuestion } from "../../../../loadBank";
+import { loadTopicLineLookup } from "../../../../loadTopicLines";
 import {
   decodeTopicParam,
   parseSubject,
@@ -26,7 +29,10 @@ export default async function EditBankQuestionPage({
   const topic = validateTopicName(decodeTopicParam(topicParam));
   if (!subject || !topic.ok) notFound();
 
-  const loaded = await loadQuestion(questionId);
+  const [loaded, topicLines] = await Promise.all([
+    loadQuestion(questionId),
+    createClient().then((supabase) => loadTopicLineLookup(supabase)),
+  ]);
   const question = loaded.question;
   if (
     !question ||
@@ -56,6 +62,7 @@ export default async function EditBankQuestionPage({
         subject={subject}
         topic={topic.name}
         question={question}
+        topicLines={topicLines}
         action={updateBankQuestion}
       />
       <DeleteBankQuestionButton

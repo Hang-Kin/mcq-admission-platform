@@ -1,3 +1,5 @@
+import { parseInstructionField } from "@/lib/questionInstruction";
+
 import { fractionCheck } from "./fraction";
 import {
   isRealTopic,
@@ -17,6 +19,9 @@ export type BankQuestionPayload = {
   type: "radio" | "numeric" | "fraction" | "text";
   options: string[] | null;
   correct_answer: string | null;
+  instruction_en: string | null;
+  instruction_zh: string | null;
+  instruction_explains_format: boolean;
 };
 
 export type BankQuestionInput = {
@@ -30,6 +35,9 @@ export type BankQuestionInput = {
   correctAnswer: string;
   fractionA: string;
   fractionB: string;
+  instructionEn?: string;
+  instructionZh?: string;
+  explainsFormat?: boolean;
 };
 
 export function answerKindLabel(type: string): string {
@@ -57,6 +65,8 @@ export function validateBankQuestion(
 
   const kind = input.kind.trim();
   const category = categoryResult.name;
+  const instruction = instructionFields(input);
+  if (!instruction.ok) return instruction;
 
   if (kind === "choice") {
     const options = (input.options ?? []).map((option) => option.trim()).filter(Boolean);
@@ -82,6 +92,7 @@ export function validateBankQuestion(
         type: "radio",
         options,
         correct_answer,
+        ...instruction.fields,
       },
     };
   }
@@ -100,6 +111,7 @@ export function validateBankQuestion(
         type: "numeric",
         options: null,
         correct_answer,
+        ...instruction.fields,
       },
     };
   }
@@ -118,6 +130,7 @@ export function validateBankQuestion(
         type: "fraction",
         options: null,
         correct_answer: check.canonical,
+        ...instruction.fields,
       },
     };
   }
@@ -133,11 +146,39 @@ export function validateBankQuestion(
         type: "text",
         options: null,
         correct_answer: correct_answer || null,
+        ...instruction.fields,
       },
     };
   }
 
   return { ok: false, error: "Choose choice, number, or fraction." };
+}
+
+function instructionFields(
+  input: BankQuestionInput,
+):
+  | {
+      ok: true;
+      fields: {
+        instruction_en: string | null;
+        instruction_zh: string | null;
+        instruction_explains_format: boolean;
+      };
+    }
+  | { ok: false; error: string } {
+  const en = parseInstructionField(input.instructionEn ?? "");
+  if (!en.ok) return en;
+  const zh = parseInstructionField(input.instructionZh ?? "");
+  if (!zh.ok) return zh;
+  return {
+    ok: true,
+    fields: {
+      instruction_en: en.value,
+      instruction_zh: zh.value,
+      instruction_explains_format:
+        input.explainsFormat === true && (en.value !== null || zh.value !== null),
+    },
+  };
 }
 
 function resolveCategory(

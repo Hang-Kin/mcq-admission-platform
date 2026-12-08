@@ -43,6 +43,7 @@ export default async function UnfiledQuestionsPage({
         <QuestionList
           questions={questions}
           returnTo={returnTo}
+          topicLines={bank.topicLines}
           emptyLabel="No older questions are waiting for a topic."
           editHref={(id) => `${returnTo}/${id}/edit`}
         />

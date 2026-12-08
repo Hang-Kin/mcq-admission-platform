@@ -1,9 +1,12 @@
 import { T } from "@/app/admin/T";
 import { notFound } from "next/navigation";
 
+import { createClient } from "@/lib/supabase/server";
+
 import { createBankQuestion } from "../../../actions";
 import { BankQuestionForm } from "../../../BankQuestionForm";
 import { BankTrail } from "../../../BankTrail";
+import { loadTopicLineLookup } from "../../../loadTopicLines";
 import {
   decodeTopicParam,
   parseSubject,
@@ -25,6 +28,7 @@ export default async function NewBankQuestionPage({
   if (!subject || !topic.ok) notFound();
 
   const info = subjectById(subject);
+  const topicLines = await loadTopicLineLookup(await createClient());
 
   return (
     <main className="space-y-8">
@@ -40,7 +44,12 @@ export default async function NewBankQuestionPage({
         <h1 className="text-2xl"><T id="shell.copy.addQuestion" /></h1>
         <p className="text-sm text-muted-foreground"><T id="shell.copy.formClears" /></p>
       </div>
-      <BankQuestionForm subject={subject} topic={topic.name} action={createBankQuestion} />
+      <BankQuestionForm
+        subject={subject}
+        topic={topic.name}
+        topicLines={topicLines}
+        action={createBankQuestion}
+      />
     </main>
   );
 }

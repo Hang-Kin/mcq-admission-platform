@@ -1,6 +1,7 @@
 import { TText } from "@/app/admin/T";
 import type { ReactNode } from "react";
 
+import { QuestionInstructionBlock } from "@/components/QuestionInstructionBlock";
 import { MathText } from "@/components/MathText";
 import { formatHongKongDateTime, type ClockLocale } from "@/lib/hongKongTime";
 import { Badge } from "@/components/ui/badge";
@@ -111,6 +112,14 @@ export function ReviewPaper({
                     className="scroll-mt-20 space-y-3 rounded-md border border-border p-4"
                   >
                     <div className="space-y-2">
+                      <QuestionInstructionBlock
+                        subject={question.subject}
+                        category={question.category}
+                        type={question.answerType}
+                        instructionEn={question.instructionEn}
+                        instructionZh={question.instructionZh}
+                        explainsFormat={question.explainsFormat}
+                      />
                       <h2 className="text-base font-medium">
                         {question.number}.{" "}
                         <MathText

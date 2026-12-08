@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import type { ReactNode } from "react";
 
 import { publicQuestionImagePath } from "@/app/admin/questions/questionImages";
+import { QuestionInstructionBlock } from "@/components/QuestionInstructionBlock";
 import { MathText } from "@/components/MathText";
 import { cn } from "@/lib/utils";
 
@@ -284,6 +285,15 @@ export function ExamChrome({
         ) : null}
         <Card className="w-full">
           <CardHeader className="p-5 sm:p-6">
+            <QuestionInstructionBlock
+              subject={question.subject}
+              category={question.category}
+              type={question.type}
+              instructionEn={question.instruction_en}
+              instructionZh={question.instruction_zh}
+              explainsFormat={question.instruction_explains_format === true}
+              className="mb-4"
+            />
             <CardTitle className="break-words text-lg font-medium leading-relaxed sm:text-xl">
               <MathText
                 text={question.question_text}

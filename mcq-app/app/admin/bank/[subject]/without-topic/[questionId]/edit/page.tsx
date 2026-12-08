@@ -1,11 +1,14 @@
 import { T } from "@/app/admin/T";
 import { notFound, redirect } from "next/navigation";
 
+import { createClient } from "@/lib/supabase/server";
+
 import { deleteBankQuestion, updateBankQuestion } from "../../../../actions";
 import { BankQuestionForm } from "../../../../BankQuestionForm";
 import { BankTrail } from "../../../../BankTrail";
 import { DeleteBankQuestionButton } from "../../../../DeleteBankQuestionButton";
 import { loadQuestion } from "../../../../loadBank";
+import { loadTopicLineLookup } from "../../../../loadTopicLines";
 import {
   isRealTopic,
   parseSubject,
@@ -24,7 +27,10 @@ export default async function EditUnfiledQuestionPage({
   const subject = parseSubject(subjectParam);
   if (!subject) notFound();
 
-  const loaded = await loadQuestion(questionId);
+  const [loaded, topicLines] = await Promise.all([
+    loadQuestion(questionId),
+    createClient().then((supabase) => loadTopicLineLookup(supabase)),
+  ]);
   const question = loaded.question;
   if (!question || question.subject !== subject) notFound();
 
@@ -53,6 +59,7 @@ export default async function EditUnfiledQuestionPage({
         topic=""
         filing
         question={question}
+        topicLines={topicLines}
         action={updateBankQuestion}
       />
       <DeleteBankQuestionButton id={question.id} returnTo={returnTo} action={deleteBankQuestion} />

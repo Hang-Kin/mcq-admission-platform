@@ -31,7 +31,7 @@ export function fractionCheck(numerator: string, denominator: string): FractionC
   if (!aRaw && !bRaw) {
     return {
       kind: "empty",
-      message: "Enter a and b. Save only a simplified fraction.",
+      message: "Enter a and b. Save only a simplified fraction. 請輸入 a 和 b。只可儲存最簡分數。",
     };
   }
 
@@ -40,19 +40,19 @@ export function fractionCheck(numerator: string, denominator: string): FractionC
   if (a === null || b === null || b <= 0) {
     return {
       kind: "invalid",
-      message: "Use whole numbers. b must be greater than 0.",
+      message: "Use whole numbers. b must be greater than 0. 請使用整數。b 必須大於 0。",
     };
   }
 
   const divisor = gcd(a, b);
   const canonical = `${a / divisor}/${b / divisor}`;
   if (divisor === 1) {
-    return { kind: "simplified", message: "Simplified.", canonical };
+    return { kind: "simplified", message: "Simplified. 已是最簡分數。", canonical };
   }
 
   return {
     kind: "not-simplified",
-    message: `Not simplified. Enter ${canonical}.`,
+    message: `Not simplified. Enter ${canonical}. 未化簡。請輸入 ${canonical}。`,
     canonical,
   };
 }

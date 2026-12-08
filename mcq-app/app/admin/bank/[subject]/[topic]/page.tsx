@@ -70,6 +70,7 @@ export default async function TopicQuestionsPage({
         <QuestionList
           questions={questions.filter((question) => isRealTopic(question.category))}
           returnTo={listHref}
+          topicLines={bank.topicLines}
           editHref={(id) => `${listHref}/${id}/edit`}
         />
       ) : null}

@@ -9,6 +9,10 @@ export type SessionQuestion = {
   subject?: string | null;
   question_set: string;
   image_url?: string | null;
+  // Resolved by exam_section_questions: question override, otherwise the topic line.
+  instruction_en?: string | null;
+  instruction_zh?: string | null;
+  instruction_explains_format?: boolean | null;
 };
 
 export function isLastQuestion(index: number, total: number) {

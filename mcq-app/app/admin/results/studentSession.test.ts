@@ -54,11 +54,18 @@ test("the student question payload matches exam_section_questions and omits corr
   assert.deepEqual(definers, [
     "migration_013_exam_sections.sql",
     "migration_020_question_subject.sql",
+    "migration_033_question_instruction_lines.sql",
   ]);
 
-  const keys = questionKeysFromExamSectionQuestions(sql("migration_020_question_subject.sql"));
+  const keys = questionKeysFromExamSectionQuestions(
+    sql("migration_033_question_instruction_lines.sql"),
+  );
   assert.deepEqual(keys, [...STUDENT_SESSION_QUESTION_KEYS]);
   assert.equal(keys.includes("correct_answer"), false);
+  assert.equal(keys.includes("instruction_en"), true);
+  const previous = questionKeysFromExamSectionQuestions(sql("migration_020_question_subject.sql"));
+  assert.equal(previous.includes("correct_answer"), false);
+  assert.equal(previous.includes("instruction_en"), false);
 });
 
 test("anonymous select cannot include correct_answer", () => {

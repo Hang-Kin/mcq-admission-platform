@@ -439,3 +439,52 @@ test("an English section keeps the ordinary finish dialog when answers are blank
   assert.equal(buttonByText(dialog, "Go back"), null);
   await view.unmount();
 });
+
+test("the instruction block shows both languages above the question", async () => {
+  const view = await mount({ section: sectionA, answers: {} });
+  const block = view.container.querySelector("[data-question-instruction]");
+  assert.ok(block);
+  const text = block.textContent ?? "";
+  assert.match(text, /Choose the correct answer/);
+  assert.match(text, /請選出正確答案/);
+  assert.equal(block.querySelector(".shell-en"), null);
+  assert.equal(block.querySelector(".shell-zh"), null);
+  assert.match(block.innerHTML, /break-words/);
+  assert.match(block.innerHTML, /text-lg/);
+  assert.equal(block.innerHTML.includes("overflow-hidden"), false);
+  const question = view.container.querySelector(".text-lg");
+  assert.ok(question);
+  assert.match(view.container.textContent ?? "", /What is 1\/2 of 8\?/);
+  await view.unmount();
+});
+
+test("a long fraction instruction stays in the block and spells numerator", async () => {
+  const longChinese = "計算".repeat(40);
+  const paper = [
+    {
+      ...questions[0],
+      type: "fraction",
+      category: "Mixed operations of fractions",
+      instruction_en: "Calculate the answer.",
+      instruction_zh: longChinese,
+      instruction_explains_format: false,
+    },
+  ];
+  const view = await mount({
+    section: null,
+    answers: {},
+    questions: paper,
+  });
+  const block = view.container.querySelector("[data-question-instruction]");
+  assert.ok(block);
+  const text = block.textContent ?? "";
+  assert.match(text, /numerator/);
+  assert.equal(/\bnominator\b/i.test(text), false);
+  assert.match(text, /Calculate the answer and write it as a\/b/);
+  assert.match(text, /21\/8/);
+  assert.match(text, /最簡分數/);
+  assert.match(text, new RegExp(longChinese));
+  assert.match(block.innerHTML, /bg-secondary/);
+  assert.equal(block.innerHTML.includes("overflow-hidden"), false);
+  await view.unmount();
+});

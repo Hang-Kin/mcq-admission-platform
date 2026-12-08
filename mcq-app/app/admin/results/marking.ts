@@ -160,6 +160,10 @@ export type ReviewQuestionInput = {
   category: string;
   subject: string | null;
   correctAnswer: string | null;
+  answerType?: string | null;
+  instructionEn?: string | null;
+  instructionZh?: string | null;
+  explainsFormat?: boolean | null;
 };
 
 export type ReviewResponseInput = {
@@ -178,6 +182,10 @@ export type ReviewQuestion = {
   questionText: string;
   category: string;
   subject: string | null;
+  answerType: string;
+  instructionEn: string | null;
+  instructionZh: string | null;
+  explainsFormat: boolean;
   studentAnswer: string;
   correctAnswer: string;
   verdict: ReviewVerdict;
@@ -255,6 +263,10 @@ export function assembleReview(
       questionText: question?.questionText ?? "Unknown question",
       category: question?.category ?? "",
       subject: question?.subject ?? null,
+      answerType: question?.answerType ?? "",
+      instructionEn: question?.instructionEn ?? null,
+      instructionZh: question?.instructionZh ?? null,
+      explainsFormat: question?.explainsFormat === true,
       studentAnswer,
       correctAnswer: question?.correctAnswer?.trim() ?? "",
       verdict: reviewVerdict({ hasResponse, isCorrect: finalCorrect }),
