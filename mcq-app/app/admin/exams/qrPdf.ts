@@ -1,39 +1,27 @@
 import fontkit from "@pdf-lib/fontkit";
-import {
-  PDFDocument,
-  rgb,
-  setFillingColor,
-  StandardFonts,
-  type PDFFont,
-  type PDFPage,
-} from "pdf-lib";
+import { PDFDocument, rgb, setFillingColor, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { toBuffer } from "qrcode";
 
 import {
-  A4_HEIGHT,
-  A4_WIDTH,
-  CARD_HEIGHT,
-  QR_CARDS_PER_PAGE,
-  bandBottom,
-  cardsOnPage,
-  cutLinePositions,
-  sheetPageCount,
-} from "./qrLayout";
+  layoutLabelSheet,
+  mmToPt,
+  pageSizePt,
+  type LabelFont,
+  type LabelStudent,
+  type LaidOutLine,
+  type LaidOutSheet,
+  type TextMeasure,
+} from "./labelSheet";
 
-export const QR_CODE_LABEL = "提交編號";
 export const QR_FONT_FILE = "NotoSansHK-TC.otf";
 
 const INK = rgb(0, 0, 0);
-const CARD_MARGIN = 28;
-const QR_SIZE = 104;
-const TEXT_GAP = 16;
-const LINE_GAP = 4;
-const TEXT_SIZES = [15, 13, 11, 9];
 
 export type QrCard = {
   name: string;
   chineseName: string;
   applicationNumber: string;
+  level?: string;
   url: string;
 };
 
@@ -42,19 +30,6 @@ export type UnprintableStudent = {
   name: string;
   chineseName: string;
   missing: string;
-};
-
-export type QrTextFont = "times" | "noto";
-
-export type QrTextPiece = {
-  text: string;
-  font: QrTextFont;
-  x: number;
-};
-
-export type QrTextLine = {
-  size: number;
-  pieces: QrTextPiece[];
 };
 
 export class QrUnprintableNameError extends Error {
@@ -84,7 +59,7 @@ export class QrNameDoesNotFitError extends Error {
         [student.applicationNumber, student.name].filter((part) => part.length > 0).join(" "),
       )
       .join("; ");
-    super(`These names are too long to fit on the card: ${listed}`);
+    super(`These names are too long to fit on the label: ${listed}`);
     this.name = "QrNameDoesNotFitError";
     this.students = students;
   }
@@ -100,13 +75,6 @@ export function pdfPlainText(value: string): string {
     .trim();
 }
 
-export function cardTextItems(card: QrCard): [string, string, string] {
-  const code = pdfPlainText(card.applicationNumber);
-  const english = pdfPlainText(card.name);
-  const chinese = pdfPlainText(card.chineseName);
-  return [`${QR_CODE_LABEL} ${code}`.trim(), english, chinese];
-}
-
 export function missingGlyphs(supported: ReadonlySet<number>, text: string): string {
   let missing = "";
   const seen = new Set<number>();
@@ -119,143 +87,25 @@ export function missingGlyphs(supported: ReadonlySet<number>, text: string): str
   return missing;
 }
 
-export function numberOffset(labelWidth: number, spaceWidth: number): number {
-  return labelWidth + spaceWidth;
-}
-
-function wrapText(text: string, widthOf: (value: string) => number, maxWidth: number): string[] {
-  const words = text.split(/\s+/).filter((word) => word.length > 0);
-  if (words.length === 0) return [];
-  const lines: string[] = [];
-  let current = "";
-
-  function pushLongWord(word: string) {
-    let piece = "";
-    for (const char of word) {
-      const next = piece + char;
-      if (widthOf(next) <= maxWidth) {
-        piece = next;
-      } else {
-        if (piece) lines.push(piece);
-        piece = char;
-      }
-    }
-    current = piece;
-  }
-
-  for (const word of words) {
-    const next = current ? `${current} ${word}` : word;
-    if (current && widthOf(next) <= maxWidth) {
-      current = next;
-    } else {
-      if (current) lines.push(current);
-      if (widthOf(word) <= maxWidth) current = word;
-      else pushLongWord(word);
-    }
-  }
-  if (current) lines.push(current);
-  return lines;
-}
-
-function cardTextWidth(): number {
-  const qrX = A4_WIDTH - CARD_MARGIN - QR_SIZE;
-  return qrX - CARD_MARGIN - TEXT_GAP;
-}
-
-export function layoutQrCard(
-  times: PDFFont,
-  noto: PDFFont,
-  card: QrCard,
-  textWidth: number,
-): QrTextLine[] | null {
-  const code = pdfPlainText(card.applicationNumber);
-  const english = pdfPlainText(card.name);
-  const chinese = pdfPlainText(card.chineseName);
-
-  for (const size of TEXT_SIZES) {
-    const timesWidth = (value: string) => times.widthOfTextAtSize(value, size);
-    const notoWidth = (value: string) => noto.widthOfTextAtSize(value, size);
-    const labelWidth = notoWidth(QR_CODE_LABEL);
-    const spaceWidth = timesWidth(" ");
-    const offset = numberOffset(labelWidth, spaceWidth);
-    if (offset + timesWidth(code) > textWidth) continue;
-
-    const englishLines = wrapText(english, timesWidth, textWidth);
-    const chineseLines = wrapText(chinese, notoWidth, textWidth);
-    const lines: QrTextLine[] = [
-      {
-        size,
-        pieces: [
-          { text: QR_CODE_LABEL, font: "noto", x: 0 },
-          ...(code ? [{ text: code, font: "times" as const, x: offset }] : []),
-        ],
-      },
-      ...englishLines.map((text) => ({
-        size,
-        pieces: [{ text, font: "times" as const, x: 0 }],
-      })),
-      ...chineseLines.map((text) => ({
-        size,
-        pieces: [{ text, font: "noto" as const, x: 0 }],
-      })),
-    ];
-    const blockHeight = lines.reduce(
-      (sum, line, index) => sum + line.size + (index === 0 ? 0 : LINE_GAP),
-      0,
-    );
-    if (blockHeight <= CARD_HEIGHT - 28) return lines;
-  }
-  return null;
-}
-
-function drawCutLines(page: PDFPage, count: number) {
-  for (const y of cutLinePositions(count)) {
-    page.drawLine({
-      start: { x: 16, y },
-      end: { x: A4_WIDTH - 16, y },
-      thickness: 0.7,
-      color: rgb(0, 0, 0),
-      dashArray: [4, 3],
-    });
-  }
-}
-
-function drawInkText(
-  page: PDFPage,
-  text: string,
-  font: PDFFont,
-  x: number,
-  y: number,
-  size: number,
-) {
+function drawInkText(page: PDFPage, text: string, font: PDFFont, x: number, y: number, size: number) {
   page.pushOperators(setFillingColor(INK));
-  page.drawText(text, {
-    x,
-    y,
-    size,
-    font,
-    color: rgb(0, 0, 0),
-  });
+  page.drawText(text, { x, y, size, font, color: rgb(0, 0, 0) });
 }
 
-function studentIdentity(card: QrCard): Omit<UnprintableStudent, "missing"> {
-  return {
-    applicationNumber: pdfPlainText(card.applicationNumber),
-    name: pdfPlainText(card.name),
-    chineseName: pdfPlainText(card.chineseName),
-  };
-}
-
-function missingFromEncodeError(error: unknown): string | null {
-  if (!(error instanceof Error) || !error.message.includes("cannot encode")) return null;
-  const match = /cannot encode "([^"]*)"/.exec(error.message);
-  return match?.[1] || error.message;
+function pdfY(fromTopMm: number, pageHeightPt: number): number {
+  return pageHeightPt - mmToPt(fromTopMm);
 }
 
 export async function buildQrSheetPdf(input: {
   fontBytes: Uint8Array;
-  cards: QrCard[];
+  students?: LabelStudent[];
+  /** One label each. Kept so a caller can pass a flat list of cards. */
+  cards?: QrCard[];
+  skipFirst?: number;
+  startEachStudentInNewColumn?: boolean;
+  cutGuides?: boolean;
 }): Promise<Uint8Array> {
+  const students = sheetStudents(input);
   const pdf = await PDFDocument.create();
   pdf.registerFontkit({
     create(buffer: Uint8Array) {
@@ -264,119 +114,128 @@ export async function buildQrSheetPdf(input: {
   });
   pdf.setTitle("QR codes");
   const times = await pdf.embedFont(StandardFonts.TimesRoman);
+  const timesBold = await pdf.embedFont(StandardFonts.TimesRomanBold);
   // NotoSansHK-TC.otf is already a static fonttools subset: Traditional Chinese,
   // HKSCS, and Basic Latin. Subsetting that CFF font again while drawing writes
   // outlines viewers cannot paint, so embed the file whole.
   const noto = await pdf.embedFont(input.fontBytes, { subset: false });
   const timesSet = new Set(times.getCharacterSet());
   const notoSet = new Set(noto.getCharacterSet());
-  for (const char of QR_CODE_LABEL) {
-    const code = char.codePointAt(0);
-    if (code == null || !notoSet.has(code)) {
-      throw new Error("The QR font cannot print 提交編號.");
-    }
-  }
 
   const unprintable: UnprintableStudent[] = [];
-  for (const card of input.cards) {
-    const code = pdfPlainText(card.applicationNumber);
-    const english = pdfPlainText(card.name);
-    const chinese = pdfPlainText(card.chineseName);
+  for (const student of students) {
+    const code = pdfPlainText(student.applicationNumber);
+    const english = pdfPlainText(student.englishName);
+    const chinese = pdfPlainText(student.chineseName);
+    const level = pdfPlainText(student.level);
     const missing =
-      missingGlyphs(timesSet, `${code}${english}`) + missingGlyphs(notoSet, chinese);
+      missingGlyphs(timesSet, `${code}${english}${level}`) + missingGlyphs(notoSet, chinese);
     if (missing.length > 0) {
-      unprintable.push({ ...studentIdentity(card), missing });
+      unprintable.push({ applicationNumber: code, name: english, chineseName: chinese, missing });
     }
   }
   if (unprintable.length > 0) throw new QrUnprintableNameError(unprintable);
 
-  const textWidth = cardTextWidth();
-  const layouts: QrTextLine[][] = [];
-  const overflow: Array<{ applicationNumber: string; name: string }> = [];
-  for (const card of input.cards) {
-    try {
-      const lines = layoutQrCard(times, noto, card, textWidth);
-      if (!lines) {
-        overflow.push({
-          applicationNumber: pdfPlainText(card.applicationNumber),
-          name: pdfPlainText(card.name),
-        });
-        layouts.push([]);
-      } else {
-        layouts.push(lines);
-      }
-    } catch (error) {
-      const missing = missingFromEncodeError(error);
-      if (!missing) throw error;
-      unprintable.push({ ...studentIdentity(card), missing });
-      layouts.push([]);
-    }
-  }
-  if (unprintable.length > 0) throw new QrUnprintableNameError(unprintable);
-  if (overflow.length > 0) throw new QrNameDoesNotFitError(overflow);
-
-  const pageCount = sheetPageCount(input.cards.length);
-  for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
-    const page = pdf.addPage([A4_WIDTH, A4_HEIGHT]);
-    const count = cardsOnPage(input.cards.length, pageIndex);
-    drawCutLines(page, count);
-    for (let slot = 0; slot < count; slot += 1) {
-      const cardIndex = pageIndex * QR_CARDS_PER_PAGE + slot;
-      const card = input.cards[cardIndex];
-      const lines = layouts[cardIndex];
-      if (!card || !lines) continue;
-      try {
-        await drawCard(pdf, page, times, noto, slot, card, lines);
-      } catch (error) {
-        const missing = missingFromEncodeError(error);
-        if (!missing) throw error;
-        throw new QrUnprintableNameError([{ ...studentIdentity(card), missing }]);
-      }
-    }
+  const measure: TextMeasure = (text, font, size) => {
+    const face = font === "noto" ? noto : font === "times-bold" ? timesBold : times;
+    return face.widthOfTextAtSize(text, size);
+  };
+  const cleaned = students.map((student) => ({
+    ...student,
+    englishName: pdfPlainText(student.englishName),
+    chineseName: pdfPlainText(student.chineseName),
+    applicationNumber: pdfPlainText(student.applicationNumber),
+    level: pdfPlainText(student.level),
+  }));
+  const sheet = layoutLabelSheet(cleaned, {
+    skipFirst: input.skipFirst ?? 0,
+    startEachStudentInNewColumn: input.startEachStudentInNewColumn ?? false,
+    cutGuides: input.cutGuides ?? false,
+    measure,
+  });
+  if (sheet.overflowIds.length > 0) {
+    throw new QrNameDoesNotFitError(
+      sheet.overflowIds.map((id) => {
+        const student = cleaned.find((item) => item.id === id);
+        return {
+          applicationNumber: student?.applicationNumber ?? "",
+          name: student?.englishName ?? "",
+        };
+      }),
+    );
   }
 
-  if (pageCount === 0) pdf.addPage([A4_WIDTH, A4_HEIGHT]);
+  const { width, height } = pageSizePt();
+  const pageCount = Math.max(sheet.pageCount, sheet.pages.length);
+  if (pageCount === 0) {
+    pdf.addPage([width, height]);
+    return pdf.save();
+  }
+  for (const laidOut of sheet.pages) {
+    const page = pdf.addPage([width, height]);
+    drawPage(pdf, page, times, timesBold, noto, laidOut, height);
+  }
   return pdf.save();
 }
 
-async function drawCard(
+function sheetStudents(input: {
+  students?: LabelStudent[];
+  cards?: QrCard[];
+}): LabelStudent[] {
+  if (input.students) return input.students;
+  return (input.cards ?? []).map((card, index) => ({
+    id: `${card.applicationNumber}-${index}`,
+    englishName: card.name,
+    chineseName: card.chineseName,
+    applicationNumber: card.applicationNumber,
+    level: card.level ?? "Pre S1",
+    qrUrl: card.url,
+    copies: 1,
+  }));
+}
+
+async function drawPage(
   pdf: PDFDocument,
   page: PDFPage,
   times: PDFFont,
+  timesBold: PDFFont,
   noto: PDFFont,
-  slot: number,
-  card: QrCard,
-  lines: QrTextLine[],
+  laidOut: LaidOutSheet["pages"][number],
+  pageHeightPt: number,
 ) {
-  const bottom = bandBottom(slot);
-  const qrX = A4_WIDTH - CARD_MARGIN - QR_SIZE;
-  const qrY = bottom + (CARD_HEIGHT - QR_SIZE) / 2;
-  const blockHeight = lines.reduce(
-    (sum, line, index) => sum + line.size + (index === 0 ? 0 : LINE_GAP),
-    0,
-  );
-  let baseline = bottom + (CARD_HEIGHT + blockHeight) / 2 - (lines[0]?.size ?? 0);
-  for (const line of lines) {
-    for (const piece of line.pieces) {
-      if (!piece.text) continue;
-      drawInkText(
-        page,
-        piece.text,
-        piece.font === "times" ? times : noto,
-        CARD_MARGIN + piece.x,
-        baseline,
-        line.size,
-      );
-    }
-    baseline -= line.size + LINE_GAP;
+  const fontFor = (name: LabelFont) => (name === "noto" ? noto : name === "times-bold" ? timesBold : times);
+  for (const guide of laidOut.guides) {
+    page.drawLine({
+      start: { x: mmToPt(guide.x1Mm), y: pdfY(guide.y1Mm, pageHeightPt) },
+      end: { x: mmToPt(guide.x2Mm), y: pdfY(guide.y2Mm, pageHeightPt) },
+      thickness: 0.4,
+      color: rgb(0, 0, 0),
+      dashArray: [3, 2],
+    });
   }
+  for (const label of laidOut.labels) {
+    for (const line of label.lines) {
+      drawLine(page, line, fontFor(line.font), pageHeightPt);
+    }
+    if (!label.qrUrl) continue;
+    const png = await toBuffer(label.qrUrl, {
+      type: "png",
+      errorCorrectionLevel: "M",
+      margin: 2,
+      width: 280,
+    });
+    const image = await pdf.embedPng(png);
+    const size = mmToPt(label.qr.sizeMm);
+    page.drawImage(image, {
+      x: mmToPt(label.qr.xMm),
+      y: pdfY(label.qr.yMm + label.qr.sizeMm, pageHeightPt),
+      width: size,
+      height: size,
+    });
+  }
+}
 
-  const png = await toBuffer(card.url, {
-    type: "png",
-    errorCorrectionLevel: "M",
-    margin: 2,
-    width: 280,
-  });
-  const image = await pdf.embedPng(png);
-  page.drawImage(image, { x: qrX, y: qrY, width: QR_SIZE, height: QR_SIZE });
+function drawLine(page: PDFPage, line: LaidOutLine, font: PDFFont, pageHeightPt: number) {
+  if (!line.text) return;
+  drawInkText(page, line.text, font, mmToPt(line.xMm), pdfY(line.baselineFromTopMm, pageHeightPt), line.sizePt);
 }

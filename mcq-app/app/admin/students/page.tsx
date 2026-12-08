@@ -1,4 +1,6 @@
 import { T, TText } from "@/app/admin/T";
+import { studentInMode } from "@/app/admin/examMode";
+import { currentExamMode } from "@/app/admin/exams/examInsert";
 import { readServerPreferences } from "@/lib/preferences/server";
 import { createClient } from "@/lib/supabase/server";
 
@@ -7,19 +9,11 @@ import { createStudent } from "./actions";
 import { ImportStudentsLink } from "./ImportStudentsLink";
 import { IntakeFilterForm } from "./IntakeFilterForm";
 import { formatIntakeLabel, INTAKE_RE } from "./intakeLabel";
-import { INTAKE_WAITING_READ, isMissingSchema } from "./schemaError";
+import { loadStudentRoster } from "./loadRoster";
+import { INTAKE_WAITING_READ, LEVEL_WAITING_READ } from "./schemaError";
 import { StudentForm } from "./StudentForm";
 
 export const instant = false;
-
-type RosterRow = {
-  id: string;
-  name: string | null;
-  chinese_name?: string | null;
-  application_number: string;
-  intake: string | null;
-  created_at: string | null;
-};
 
 export default async function AdminStudentsPage({
   searchParams,
@@ -27,29 +21,13 @@ export default async function AdminStudentsPage({
   searchParams: Promise<{ intake?: string }>;
 }) {
   const prefs = await readServerPreferences();
+  const mode = await currentExamMode();
   const { intake: intakeParam } = await searchParams;
   const selectedIntake = intakeParam && INTAKE_RE.test(intakeParam) ? intakeParam : "";
   const supabase = await createClient();
-  const withIntake = await supabase
-    .from("students")
-    .select("id, name, chinese_name, application_number, intake, created_at")
-    .order("intake", { ascending: false })
-    .order("application_number", { ascending: true });
-
-  const intakeReady = !isMissingSchema(withIntake.error);
-  const fallback = intakeReady
-    ? null
-    : await supabase
-        .from("students")
-        .select("id, name, application_number, created_at")
-        .order("created_at", { ascending: false });
-  const result = intakeReady ? withIntake : fallback;
-  const error = intakeReady ? withIntake.error : (fallback?.error ?? null);
-  const students = ((result?.data ?? []) as RosterRow[]).map((student) => ({
-    ...student,
-    intake: typeof student.intake === "string" ? student.intake : null,
-    chinese_name: typeof student.chinese_name === "string" ? student.chinese_name : null,
-  }));
+  const loaded = await loadStudentRoster(supabase);
+  const intakeReady = loaded.intakeReady;
+  const students = loaded.students.filter((student) => studentInMode(student.level, mode, loaded.levelReady));
   const intakes = [
     ...new Set(
       students.flatMap((student) =>
@@ -76,18 +54,29 @@ export default async function AdminStudentsPage({
       ) : (
         <IntakeFilterForm intakes={intakes} selectedIntake={selectedIntake} />
       )}
+      {mode === "transfer" && !loaded.levelReady ? (
+        <p className="rounded-md border border-border bg-muted px-4 py-3 text-sm text-foreground">
+          {LEVEL_WAITING_READ}
+        </p>
+      ) : null}
 
       <section className="space-y-2">
         <h2 className="text-lg"><T id="students.page.addOne" /></h2>
-        <StudentForm action={createStudent} />
+        <StudentForm action={createStudent} mode={mode} />
       </section>
 
       <h2 className="text-lg"><T id="students.page.roster" /></h2>
-      {error ? (
+      {loaded.error ? (
         <p className="text-sm text-destructive"><T id="students.page.loadFailed" /></p>
       ) : visible.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          {selectedIntake ? <T id="schedule.page.noStudentsIntake" /> : <T id="students.page.noneYet" />}
+          {selectedIntake ? (
+            <T id="schedule.page.noStudentsIntake" />
+          ) : mode === "transfer" ? (
+            <T id="students.page.noTransfer" />
+          ) : (
+            <T id="students.page.noneYet" />
+          )}
         </p>
       ) : (
         <div className="overflow-x-auto">
@@ -98,6 +87,7 @@ export default async function AdminStudentsPage({
                 <th className="border-b py-3 pr-4"><T id="students.page.englishName" /></th>
                 {intakeReady ? <th className="border-b py-3 pr-4"><T id="students.page.chineseName" /></th> : null}
                 <th className="border-b py-3 pr-4"><T id="students.page.code" /></th>
+                {loaded.levelReady ? <th className="border-b py-3 pr-4"><T id="students.page.level" /></th> : null}
                 <th className="border-b py-3"><T id="students.page.added" /></th>
               </tr>
             </thead>
@@ -118,6 +108,7 @@ export default async function AdminStudentsPage({
                     <td className="border-b py-3 pr-4">{student.chinese_name ?? ""}</td>
                   ) : null}
                   <td className="border-b py-3 pr-4">{student.application_number}</td>
+                  {loaded.levelReady ? <td className="border-b py-3 pr-4">{student.level ?? ""}</td> : null}
                   <td className="border-b py-3">
                     {student.created_at ? formatAddedAt(student.created_at, prefs.locale) : ""}
                   </td>

@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 
 import { NavSectionMenu } from "./nav-section-menu";
 import { SettingsPanel } from "./settings-panel";
+import { ExamModeSwitch } from "./exam-mode-switch";
+import type { ExamMode } from "@/app/admin/examMode";
 
 const mobileLinkClass =
   "block rounded-md px-2 py-3 text-base text-primary-foreground hover:bg-primary-foreground/10 hover:no-underline";
@@ -20,10 +22,12 @@ export function NavBar({
   sections,
   session,
   mobileSession,
+  examMode = "pre-s1",
 }: {
   sections: readonly NavSection[];
   session?: ReactNode;
   mobileSession?: ReactNode;
+  examMode?: ExamMode;
 }) {
   const pathname = usePathname() ?? "";
   const [hash, setHash] = useState("");
@@ -134,6 +138,11 @@ export function NavBar({
           />
         </div>
       </div>
+      {pathname.startsWith("/admin") ? (
+        <div className="mx-auto flex w-full max-w-6xl px-5 pb-2 sm:px-8">
+          <ExamModeSwitch initialMode={examMode} />
+        </div>
+      ) : null}
 
       {mobileOpen ? (
         <div id="mobile-nav" className="border-t border-primary-foreground/20 px-5 py-4 md:hidden">

@@ -229,6 +229,31 @@ const phrases: PhraseMap = {
     "Could not check whether a student has started, so the minutes cannot be changed.",
     "未能檢查是否已有學生開始，因此不能更改分鐘數。",
   ],
+  "page.labelHeading": ["Label sheet", "標籤紙"],
+  "page.labelHelp": [
+    "Set how many labels each student gets. Changing the number does not create or replace a QR code.",
+    "設定每位學生的標籤數量。更改數目不會建立或更換二維碼。",
+  ],
+  "page.copies": ["Copies", "份數"],
+  "page.defaultCopies": ["Default copies", "預設份數"],
+  "page.setAll": ["Set all to this number", "全部設為這個數目"],
+  "page.resetCopies": ["Reset to mode default", "重設為模式預設"],
+  "page.skipFirst": ["Skip first labels", "跳過開頭的標籤"],
+  "page.newColumn": ["Start each student in a new column", "每位學生由新的一欄開始"],
+  "page.cutGuides": ["Cut guides", "裁切線"],
+  "page.totals": ["{students} students, {labels} labels, {pages} pages", "{students} 名學生，{labels} 張標籤，{pages} 頁"],
+  "page.pageOf": ["Page {page} of {pages}", "第 {page} 頁，共 {pages} 頁"],
+  "page.downloadNote": [
+    "Download creates or replaces a QR code for each selected student who has not started. Students who already started keep their code and are left off this sheet. Extra copies use the same code.",
+    "下載會為尚未開始的已選學生建立或更換二維碼。已開始的學生會保留原來的二維碼，不會印在這張紙上。複本使用同一個二維碼。",
+  ],
+  "page.placeholderNote": [
+    "A student with no code yet shows a placeholder. It is not a real exam link.",
+    "尚未有二維碼的學生會顯示佔位圖。這不是真正的考試連結。",
+  ],
+  "page.skippedStarted": ["Already started, not on this sheet", "已開始，不會印在這張紙上"],
+  "page.noTransferExams": ["No transfer exams yet.", "尚未有插班考試。"],
+  "page.transferExamsWaiting": ["Transfer exams are waiting for a database update.", "插班考試正在等待資料庫更新。"],
 };
 
 export const schedule: Record<Locale, Record<string, unknown>> = {

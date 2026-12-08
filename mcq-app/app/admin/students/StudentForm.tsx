@@ -12,17 +12,21 @@ import { Label } from "@/components/ui/label";
 import type { CreateStudentResult } from "./actions";
 import { IntakeFields } from "./IntakeFields";
 import { composeIntake, formatIntakeLabel } from "./intakeLabel";
+import { YearLevelField } from "./YearLevelField";
+import { PRE_S1_LEVEL, type ExamMode, type YearLevel } from "@/app/admin/examMode";
 
 type StudentFormProps = {
   action: (formData: FormData) => Promise<CreateStudentResult>;
+  mode?: ExamMode;
 };
 
-export function StudentForm({ action }: StudentFormProps) {
+export function StudentForm({ action, mode = "pre-s1" }: StudentFormProps) {
   const [name, setName] = useState("");
   const [chineseName, setChineseName] = useState("");
   const [applicationNumber, setApplicationNumber] = useState("");
   const [year, setYear] = useState("");
   const [month, setMonth] = useState("");
+  const [level, setLevel] = useState<YearLevel>(PRE_S1_LEVEL);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -67,6 +71,12 @@ export function StudentForm({ action }: StudentFormProps) {
         onYear={setYear}
         onMonth={setMonth}
         idPrefix="add-intake"
+      />
+      <YearLevelField
+        mode={mode}
+        id="add-level"
+        value={level}
+        onChange={(value) => setLevel(value as YearLevel)}
       />
 
       <div className="flex flex-col gap-2">

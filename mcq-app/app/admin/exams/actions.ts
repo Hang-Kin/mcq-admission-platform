@@ -7,6 +7,7 @@ import { isStaffRole } from "@/lib/staffRole";
 import { createClient } from "@/lib/supabase/server";
 
 import { validateExamFields } from "./examValidation";
+import { insertExam } from "./examInsert";
 
 export type CreateExamResult = { error?: string } | void;
 
@@ -46,21 +47,12 @@ export async function createExam(formData: FormData): Promise<CreateExamResult> 
   const auth = await requireStaff();
   if ("error" in auth) return { error: auth.error };
 
-  const { data, error } = await auth.supabase
-    .from("exams")
-    .insert({
-      name: parsed.payload.name,
-      duration_minutes: parsed.payload.duration_minutes,
-    })
-    .select("id")
-    .single();
-
-  if (error || !data) {
-    return {
-      error: "Could not create this exam. You may not have permission.",
-    };
-  }
+  const created = await insertExam(auth.supabase, {
+    name: parsed.payload.name,
+    duration_minutes: parsed.payload.duration_minutes,
+  });
+  if ("error" in created) return { error: created.error };
 
   revalidatePath("/admin/exams");
-  redirect(`/admin/exams/${data.id}/sections`);
+  redirect(`/admin/exams/${created.id}/sections`);
 }

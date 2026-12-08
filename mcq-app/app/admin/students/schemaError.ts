@@ -19,3 +19,9 @@ export const INTAKE_WAITING_READ =
 
 export const INTAKE_WAITING_WRITE =
   "Student intakes are waiting for a database update. Nothing was saved.";
+
+export const LEVEL_WAITING_WRITE =
+  "Year levels are waiting for a database update. Nothing was saved.";
+
+export const LEVEL_WAITING_READ =
+  "Year levels are waiting for a database update.";
