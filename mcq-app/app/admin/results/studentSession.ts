@@ -1,4 +1,5 @@
-// Keys returned by exam_section_questions (migration 020). correct_answer is not one of them.
+// Keys returned by exam_section_questions. Migration 020 is the previous body.
+// Migration 033 adds the three instruction keys. correct_answer is not one of them.
 export const STUDENT_SESSION_QUESTION_KEYS = [
   "id",
   "question_text",
@@ -8,6 +9,9 @@ export const STUDENT_SESSION_QUESTION_KEYS = [
   "subject",
   "question_set",
   "image_url",
+  "instruction_en",
+  "instruction_zh",
+  "instruction_explains_format",
 ] as const;
 
 export function studentSessionQuestion(row: Record<string, unknown>): Record<string, unknown> {
@@ -36,7 +40,7 @@ export function questionKeysFromExamSectionQuestions(sql: string): string[] {
   if (start < 0) return [];
   const end = sql.indexOf("$$;", start);
   const body = end < 0 ? sql.slice(start) : sql.slice(start, end);
-  return [...body.matchAll(/'([a-z0-9_]+)',\s*q\./g)].map((match) => match[1] ?? "");
+  return [...body.matchAll(/'([a-z0-9_]+)',\s*(?:q\.|coalesce\()/g)].map((match) => match[1] ?? "");
 }
 
 // True when the migration keeps correct_answer off the anonymous grant

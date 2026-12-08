@@ -1,9 +1,16 @@
 import { T } from "@/app/admin/T";
 import Link from "next/link";
 
+import { loadTopicLineLookup } from "@/app/admin/bank/loadTopicLines";
 import { INTAKE_WAITING_READ, isMissingSchema } from "@/app/admin/students/schemaError";
+import { QuestionInstructionBlock } from "@/components/QuestionInstructionBlock";
 import { MathText } from "@/components/MathText";
 import { isMissingSubjectColumn, readQuestionSubject } from "@/components/mathText";
+import {
+  isMissingInstructionColumn,
+  resolveInstructionPair,
+  topicLineKey,
+} from "@/lib/questionInstruction";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -30,6 +37,30 @@ import { ReviewActions } from "./ReviewActions";
 export const instant = false;
 
 type Nested<T> = T | T[] | null | undefined;
+
+type QueueQuestion = {
+  question_text: string | null;
+  category: string | null;
+  subject?: string | null;
+  type?: string | null;
+  correct_answer?: string | null;
+  instruction_en?: string | null;
+  instruction_zh?: string | null;
+  instruction_explains_format?: boolean | null;
+};
+
+type QueueRow = {
+  id: string;
+  student_answer: string | null;
+  is_correct: boolean | null;
+  created_at: string | null;
+  test_instances: Nested<{
+    id: string;
+    students: Nested<{ name: string | null; application_number: string | null }>;
+    exams: Nested<{ name: string | null }>;
+  }>;
+  questions: Nested<QueueQuestion>;
+};
 
 function asSingle<T>(value: Nested<T>): T | null {
   if (!value) return null;
@@ -159,10 +190,8 @@ export default async function ReviewQueuePage() {
   const gradesPromise = loadGrades(supabase);
   const examsPromise = supabase.from("exams").select("id, name").order("name", { ascending: true });
   const intakePromise = supabase.from("students").select("intake");
-  const withSubject = await supabase
-    .from("responses")
-    .select(
-      `
+  const topicLines = await loadTopicLineLookup(supabase);
+  const queueSelect = (question: string) => `
       id,
       student_answer,
       is_correct,
@@ -173,34 +202,40 @@ export default async function ReviewQueuePage() {
         students!inner ( name, application_number ),
         exams!inner ( name )
       ),
-      questions!inner ( question_text, category, subject, correct_answer )
-    `,
+      ${question}
+    `;
+  const withLines = await supabase
+    .from("responses")
+    .select(
+      queueSelect(
+        "questions!inner ( question_text, category, subject, type, correct_answer, instruction_en, instruction_zh, instruction_explains_format )",
+      ),
     )
     .eq("needs_review", true)
     .order("created_at", { ascending: true });
+  const withSubject =
+    withLines.error && isMissingInstructionColumn(withLines.error.message)
+      ? await supabase
+          .from("responses")
+          .select(
+            queueSelect(
+              "questions!inner ( question_text, category, subject, type, correct_answer )",
+            ),
+          )
+          .eq("needs_review", true)
+          .order("created_at", { ascending: true })
+      : withLines;
   const loaded =
     withSubject.error && isMissingSubjectColumn(withSubject.error.message)
       ? await supabase
           .from("responses")
           .select(
-            `
-      id,
-      student_answer,
-      is_correct,
-      needs_review,
-      created_at,
-      test_instances!inner (
-        id,
-        students!inner ( name, application_number ),
-        exams!inner ( name )
-      ),
-      questions!inner ( question_text, category, correct_answer )
-    `,
+            queueSelect("questions!inner ( question_text, category, type, correct_answer )"),
           )
           .eq("needs_review", true)
           .order("created_at", { ascending: true })
       : withSubject;
-  const data = loaded.data;
+  const data = (loaded.data ?? []) as unknown as QueueRow[];
   const error = loaded.error;
 
   const grades = await gradesPromise;
@@ -211,6 +246,17 @@ export default async function ReviewQueuePage() {
     const student = asSingle(instance?.students);
     const exam = asSingle(instance?.exams);
     const question = asSingle(row.questions);
+    const subject = question ? readQuestionSubject(question) : null;
+    const category = question?.category ?? "";
+    const lines = resolveInstructionPair(
+      question && "instruction_en" in question && typeof question.instruction_en === "string"
+        ? question.instruction_en
+        : null,
+      question && "instruction_zh" in question && typeof question.instruction_zh === "string"
+        ? question.instruction_zh
+        : null,
+      topicLines[topicLineKey(subject, category)],
+    );
     return {
       id: row.id,
       instance_id: instance?.id ? String(instance.id) : "",
@@ -221,8 +267,15 @@ export default async function ReviewQueuePage() {
       application_number: student?.application_number ?? "unknown",
       exam_name: exam?.name ?? "Unknown exam",
       question_text: question?.question_text ?? "Unknown question",
-      category: question?.category ?? "",
-      subject: question ? readQuestionSubject(question) : null,
+      category,
+      subject,
+      answer_type: question && "type" in question && typeof question.type === "string" ? question.type : "",
+      instruction_en: lines.en,
+      instruction_zh: lines.zh,
+      explains_format:
+        question != null &&
+        "instruction_explains_format" in question &&
+        question.instruction_explains_format === true,
       correct_answer:
         question && "correct_answer" in question && typeof question.correct_answer === "string"
           ? question.correct_answer
@@ -377,6 +430,14 @@ export default async function ReviewQueuePage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                  <QuestionInstructionBlock
+                    subject={row.subject}
+                    category={row.category}
+                    type={row.answer_type}
+                    instructionEn={row.instruction_en}
+                    instructionZh={row.instruction_zh}
+                    explainsFormat={row.explains_format}
+                  />
                   <p className="leading-relaxed">
                     <MathText
                       text={row.question_text}

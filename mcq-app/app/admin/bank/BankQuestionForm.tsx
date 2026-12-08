@@ -10,10 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+import type { TopicLineLookup } from "@/lib/questionInstruction";
+
 import { attachmentError, publicQuestionImagePath } from "./attachments";
 import { AttachmentPreview } from "./AttachmentPreview";
 import { MAX_CHOICES } from "./bankValidation";
 import { fractionCheck, splitFraction } from "./fraction";
+import { QuestionLineSection } from "./QuestionLineSection";
 import type { SubjectId } from "./subjects";
 
 const fieldClass =
@@ -28,6 +31,9 @@ export type BankQuestionValues = {
   options: unknown;
   correct_answer: string | null;
   image_url: string | null;
+  instruction_en?: string | null;
+  instruction_zh?: string | null;
+  instruction_explains_format?: boolean | null;
 };
 
 type BankQuestionFormProps = {
@@ -35,6 +41,7 @@ type BankQuestionFormProps = {
   topic: string;
   filing?: boolean;
   question?: BankQuestionValues;
+  topicLines?: TopicLineLookup;
   action: (formData: FormData) => Promise<{ error?: string } | void>;
 };
 
@@ -62,6 +69,7 @@ export function BankQuestionForm({
   topic,
   filing = false,
   question,
+  topicLines = {},
   action,
 }: BankQuestionFormProps) {
   const tx = usePhrase();
@@ -88,6 +96,11 @@ export function BankQuestionForm({
   );
   const [fractionA, setFractionA] = useState(initialFraction.a);
   const [fractionB, setFractionB] = useState(initialFraction.b);
+  const [instructionEn, setInstructionEn] = useState(question?.instruction_en ?? "");
+  const [instructionZh, setInstructionZh] = useState(question?.instruction_zh ?? "");
+  const [explainsFormat, setExplainsFormat] = useState(
+    question?.instruction_explains_format === true,
+  );
   const [removeAttachment, setRemoveAttachment] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -131,6 +144,9 @@ export function BankQuestionForm({
     setWrittenAnswer("");
     setFractionA("");
     setFractionB("");
+    setInstructionEn("");
+    setInstructionZh("");
+    setExplainsFormat(false);
     setRemoveAttachment(false);
     if (fileRef.current) fileRef.current.value = "";
   }
@@ -168,6 +184,10 @@ export function BankQuestionForm({
       formData.set("fraction_a", fractionA);
       formData.set("fraction_b", fractionB);
     }
+
+    formData.set("instruction_en", instructionEn);
+    formData.set("instruction_zh", instructionZh);
+    if (explainsFormat) formData.set("instruction_explains_format", "1");
 
     if (file && file.size > 0) formData.set("attachment", file);
     if (removeAttachment) formData.set("remove_attachment", "1");
@@ -333,7 +353,12 @@ export function BankQuestionForm({
       {kind === "fraction" ? (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">
-            Enter a simplified fraction. 1/3 is saved. 2/6 is not.
+            <span className="block">
+              Enter a simplified fraction. 1/3 is saved. 2/6 and 14/24 are not. Mixed numbers such as 2 1/8 are not accepted.
+            </span>
+            <span className="block">
+              請輸入最簡分數。可儲存 1/3。不可儲存 2/6 或 14/24。不可輸入帶分數，例如 2 1/8。
+            </span>
           </p>
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-2">
@@ -388,6 +413,31 @@ export function BankQuestionForm({
           </p>
         </div>
       ) : null}
+
+      <QuestionLineSection
+        subject={subject}
+        topic={filing ? topicName : topic}
+        topicLines={topicLines}
+        kind={kind}
+        questionText={questionText}
+        options={options}
+        instructionEn={instructionEn}
+        instructionZh={instructionZh}
+        explainsFormat={explainsFormat}
+        onInstructionEn={setInstructionEn}
+        onInstructionZh={setInstructionZh}
+        onExplainsFormat={setExplainsFormat}
+        onReset={() => {
+          setInstructionEn("");
+          setInstructionZh("");
+          setExplainsFormat(false);
+        }}
+        initiallyOpen={
+          Boolean(question?.instruction_en?.trim()) ||
+          Boolean(question?.instruction_zh?.trim()) ||
+          question?.instruction_explains_format === true
+        }
+      />
 
       {error ? <p className="text-sm text-destructive"><TText text={error} /></p> : null}
       {success ? (

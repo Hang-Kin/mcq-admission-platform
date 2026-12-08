@@ -2,9 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 
+import { parseInstructionField } from "@/lib/questionInstruction";
 import { isStaffRole } from "@/lib/staffRole";
 import { createClient } from "@/lib/supabase/server";
 
+import { isRealTopic, parseSubject, validateTopicName } from "../bank/subjects";
 import {
   isMissingSchema,
   parsePositiveInteger,
@@ -123,4 +125,53 @@ export async function saveSubjectSettings(formData: FormData) {
   revalidatePath("/admin/settings");
   revalidatePath("/admin/bank");
   revalidatePath("/admin/schedule");
+}
+
+export async function saveTopicInstruction(formData: FormData) {
+  const subject = parseSubject(formData.get("subject"));
+  if (!subject) return { error: "Choose Math or Chinese. 請選擇數學或中文。" };
+
+  const topic = validateTopicName(String(formData.get("category") ?? ""));
+  if (!topic.ok) return { error: topic.error };
+  if (!isRealTopic(topic.name)) {
+    return { error: "Use a topic name. 請使用課題名稱。" };
+  }
+
+  const en = parseInstructionField(String(formData.get("instruction_en") ?? ""));
+  if (!en.ok) return { error: en.error };
+  const zh = parseInstructionField(String(formData.get("instruction_zh") ?? ""));
+  if (!zh.ok) return { error: zh.error };
+
+  const auth = await requireStaff();
+  if ("error" in auth) return { error: auth.error };
+
+  const { error } = await auth.supabase.from("topic_instruction_lines").upsert(
+    {
+      subject,
+      category: topic.name,
+      instruction_en: en.value,
+      instruction_zh: zh.value,
+    },
+    { onConflict: "subject,category" },
+  );
+
+  if (error) {
+    if (isMissingSchema(error) || error.message.toLowerCase().includes("topic_instruction_lines")) {
+      return {
+        error: "Question lines are waiting for a database update. Nothing was saved. 題目說明尚未更新資料庫。沒有儲存。",
+      };
+    }
+    if (
+      error.message.toLowerCase().includes("row-level") ||
+      error.message.toLowerCase().includes("permission") ||
+      error.message.toLowerCase().includes("policy")
+    ) {
+      return { error: "You do not have permission to change these settings. 你沒有權限更改這些設定。" };
+    }
+    return { error: "Could not save this question line. 未能儲存這行說明。" };
+  }
+
+  revalidatePath("/admin/settings");
+  revalidatePath("/admin/bank", "layout");
+  revalidatePath("/admin/review", "layout");
 }

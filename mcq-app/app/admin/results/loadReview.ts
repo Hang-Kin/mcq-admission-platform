@@ -1,5 +1,12 @@
 import { isMissingSubjectColumn, readQuestionSubject } from "@/components/mathText";
+import { loadTopicLineLookup } from "@/app/admin/bank/loadTopicLines";
 import { isMissingSchema } from "@/app/admin/students/schemaError";
+import {
+  isMissingInstructionColumn,
+  resolveInstructionPair,
+  topicLineKey,
+  type TopicLineLookup,
+} from "@/lib/questionInstruction";
 import type { createClient } from "@/lib/supabase/server";
 
 import { isMissingMarking } from "./markSchema";
@@ -16,6 +23,19 @@ type Client = Awaited<ReturnType<typeof createClient>>;
 function asSingle<T>(value: T | T[] | null | undefined): T | null {
   if (!value) return null;
   return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+function resolvedLines(
+  row: Record<string, unknown>,
+  subject: string | null,
+  category: string,
+  topicLines: TopicLineLookup,
+) {
+  return resolveInstructionPair(
+    typeof row.instruction_en === "string" ? row.instruction_en : null,
+    typeof row.instruction_zh === "string" ? row.instruction_zh : null,
+    topicLines[topicLineKey(subject, category)],
+  );
 }
 
 function text(value: unknown): string {
@@ -50,10 +70,16 @@ export type ReviewSitting = {
 const MARKS =
   "response_marks ( state, system_is_correct, system_mark_known, override_is_correct, note, marked_by_label, marked_at )";
 
-function responseSelect(withSubject: boolean, withMarks: boolean): string {
-  const question = withSubject
-    ? "questions!inner ( id, question_text, category, subject, correct_answer )"
-    : "questions!inner ( id, question_text, category, correct_answer )";
+function responseSelect(
+  mode: "lines" | "subject" | "plain",
+  withMarks: boolean,
+): string {
+  const question =
+    mode === "lines"
+      ? "questions!inner ( id, question_text, category, subject, type, correct_answer, instruction_en, instruction_zh, instruction_explains_format )"
+      : mode === "subject"
+        ? "questions!inner ( id, question_text, category, subject, type, correct_answer )"
+        : "questions!inner ( id, question_text, category, type, correct_answer )";
   const marks = withMarks ? `,\n      ${MARKS}` : "";
   return `
       id,
@@ -106,18 +132,33 @@ export async function loadReviewSitting(
     }
   }
 
+  const topicLines = await loadTopicLineLookup(supabase);
+
   const loadResponses = async (withMarks: boolean) => {
-    const withSubject = await supabase
+    const withLines = await supabase
       .from("responses")
-      .select(responseSelect(true, withMarks))
+      .select(responseSelect("lines", withMarks))
       .eq("test_instance_id", instanceId);
-    if (withSubject.error && isMissingSubjectColumn(withSubject.error.message)) {
+    if (withLines.error && isMissingInstructionColumn(withLines.error.message)) {
+      const withSubject = await supabase
+        .from("responses")
+        .select(responseSelect("subject", withMarks))
+        .eq("test_instance_id", instanceId);
+      if (withSubject.error && isMissingSubjectColumn(withSubject.error.message)) {
+        return supabase
+          .from("responses")
+          .select(responseSelect("plain", withMarks))
+          .eq("test_instance_id", instanceId);
+      }
+      return withSubject;
+    }
+    if (withLines.error && isMissingSubjectColumn(withLines.error.message)) {
       return supabase
         .from("responses")
-        .select(responseSelect(false, withMarks))
+        .select(responseSelect("plain", withMarks))
         .eq("test_instance_id", instanceId);
     }
-    return withSubject;
+    return withLines;
   };
 
   let markingReady = true;
@@ -137,12 +178,19 @@ export async function loadReviewSitting(
     const id = text(row.id);
     if (!id || seenQuestions.has(id)) return;
     seenQuestions.add(id);
+    const subject = readQuestionSubject(row);
+    const category = text(row.category);
+    const lines = resolvedLines(row, subject, category, topicLines);
     questions.push({
       id,
       questionText: text(row.question_text) || "Unknown question",
-      category: text(row.category),
-      subject: readQuestionSubject(row),
+      category,
+      subject,
       correctAnswer: textOrNull(row.correct_answer),
+      answerType: text(row.type),
+      instructionEn: lines.en,
+      instructionZh: lines.zh,
+      explainsFormat: row.instruction_explains_format === true,
     });
   };
 
@@ -168,15 +216,24 @@ export async function loadReviewSitting(
     : [];
   const missing = assigned.filter((id) => !seenQuestions.has(id));
   if (missing.length > 0) {
-    const withSubjectQuestions = await supabase
+    const withLines = await supabase
       .from("questions")
-      .select("id, question_text, category, subject, correct_answer")
+      .select(
+        "id, question_text, category, subject, type, correct_answer, instruction_en, instruction_zh, instruction_explains_format",
+      )
       .in("id", missing);
+    const withSubjectQuestions =
+      withLines.error && isMissingInstructionColumn(withLines.error.message)
+        ? await supabase
+            .from("questions")
+            .select("id, question_text, category, subject, type, correct_answer")
+            .in("id", missing)
+        : withLines;
     const questionQuery =
       withSubjectQuestions.error && isMissingSubjectColumn(withSubjectQuestions.error.message)
         ? await supabase
             .from("questions")
-            .select("id, question_text, category, correct_answer")
+            .select("id, question_text, category, type, correct_answer")
             .in("id", missing)
         : withSubjectQuestions;
     if (questionQuery.error) return { ok: false, error: "Could not load questions." };

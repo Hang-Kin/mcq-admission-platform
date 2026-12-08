@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
+import { isMissingInstructionColumn } from "@/lib/questionInstruction";
 import { isStaffRole } from "@/lib/staffRole";
 import { createClient } from "@/lib/supabase/server";
 
@@ -14,7 +15,7 @@ import {
   uploadFailureMessage,
 } from "./attachments";
 import { validateBankQuestion } from "./bankValidation";
-import { bankWriteError } from "./schemaError";
+import { bankWriteError, isMissingSchema } from "./schemaError";
 import {
   isRealTopic,
   parseSubject,
@@ -103,6 +104,56 @@ async function resolveAttachment(
   return { url: currentUrl, replaced: false };
 }
 
+function instructionFrom(formData: FormData) {
+  return {
+    instructionEn: String(formData.get("instruction_en") ?? ""),
+    instructionZh: String(formData.get("instruction_zh") ?? ""),
+    explainsFormat: String(formData.get("instruction_explains_format") ?? "") === "1",
+  };
+}
+
+type QuestionWrite = {
+  question_text: string;
+  category: string;
+  subject: SubjectId;
+  type: string;
+  options: string[] | null;
+  correct_answer: string | null;
+  image_url?: string | null;
+  question_set?: null;
+  instruction_en: string | null;
+  instruction_zh: string | null;
+  instruction_explains_format: boolean;
+};
+
+async function writeQuestion(
+  supabase: StaffClient,
+  mode: "insert" | "update",
+  id: string | null,
+  row: QuestionWrite,
+) {
+  const run = (body: Record<string, unknown>) =>
+    mode === "insert"
+      ? supabase.from("questions").insert(body)
+      : supabase.from("questions").update(body).eq("id", id ?? "");
+
+  const first = await run(row);
+  if (!first.error) return first;
+  if (!isMissingInstructionColumn(first.error.message) && !isMissingSchema(first.error)) {
+    return first;
+  }
+  const hasLine =
+    Boolean(row.instruction_en) ||
+    Boolean(row.instruction_zh) ||
+    row.instruction_explains_format;
+  if (hasLine) return first;
+  const rest: Record<string, unknown> = { ...row };
+  delete rest.instruction_en;
+  delete rest.instruction_zh;
+  delete rest.instruction_explains_format;
+  return run(rest);
+}
+
 function readOptions(formData: FormData): string[] | null {
   const raw = String(formData.get("options") ?? "");
   if (!raw.trim()) return null;
@@ -122,6 +173,7 @@ function refreshBank(subject: SubjectId, category: string) {
     revalidatePath(topicHref(subject, category));
   }
   revalidatePath("/admin/questions");
+  revalidatePath("/admin/review", "layout");
 }
 
 function safeBankPath(value: string): string | null {
@@ -150,6 +202,7 @@ export async function createBankQuestion(formData: FormData) {
     correctAnswer: String(formData.get("correct_answer") ?? ""),
     fractionA: String(formData.get("fraction_a") ?? ""),
     fractionB: String(formData.get("fraction_b") ?? ""),
+    ...instructionFrom(formData),
   });
   if (!parsed.ok) return { error: parsed.error };
 
@@ -159,7 +212,7 @@ export async function createBankQuestion(formData: FormData) {
   const image = await resolveAttachment(auth.supabase, formData, null);
   if ("error" in image) return image;
 
-  const { error } = await auth.supabase.from("questions").insert({
+  const { error } = await writeQuestion(auth.supabase, "insert", null, {
     question_text: parsed.payload.question_text,
     category: parsed.payload.category,
     subject: parsed.payload.subject,
@@ -168,6 +221,9 @@ export async function createBankQuestion(formData: FormData) {
     correct_answer: parsed.payload.correct_answer,
     question_set: null,
     image_url: image.url,
+    instruction_en: parsed.payload.instruction_en,
+    instruction_zh: parsed.payload.instruction_zh,
+    instruction_explains_format: parsed.payload.instruction_explains_format,
   });
 
   if (error) {
@@ -214,6 +270,7 @@ export async function updateBankQuestion(formData: FormData) {
     correctAnswer: String(formData.get("correct_answer") ?? ""),
     fractionA: String(formData.get("fraction_a") ?? ""),
     fractionB: String(formData.get("fraction_b") ?? ""),
+    ...instructionFrom(formData),
   });
   if (!parsed.ok) return { error: parsed.error };
 
@@ -224,18 +281,18 @@ export async function updateBankQuestion(formData: FormData) {
   const image = await resolveAttachment(auth.supabase, formData, existing.image_url);
   if ("error" in image) return image;
 
-  const { error } = await auth.supabase
-    .from("questions")
-    .update({
-      question_text: parsed.payload.question_text,
-      category: parsed.payload.category,
-      subject: parsed.payload.subject,
-      type: parsed.payload.type,
-      options: parsed.payload.options,
-      correct_answer: parsed.payload.correct_answer,
-      image_url: image.url,
-    })
-    .eq("id", id);
+  const { error } = await writeQuestion(auth.supabase, "update", id, {
+    question_text: parsed.payload.question_text,
+    category: parsed.payload.category,
+    subject: parsed.payload.subject,
+    type: parsed.payload.type,
+    options: parsed.payload.options,
+    correct_answer: parsed.payload.correct_answer,
+    image_url: image.url,
+    instruction_en: parsed.payload.instruction_en,
+    instruction_zh: parsed.payload.instruction_zh,
+    instruction_explains_format: parsed.payload.instruction_explains_format,
+  });
 
   if (error) {
     if (image.replaced && image.url && image.url !== existing.image_url) {
