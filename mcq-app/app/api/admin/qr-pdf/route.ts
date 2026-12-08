@@ -1,13 +1,7 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-
 import { NextResponse, type NextRequest } from "next/server";
 
 import { createPendingQrCodes, loadPendingQrCodes } from "@/app/admin/exams/qrCodes";
-import {
-  buildQrSheetPdf,
-  QR_FONT_FILE,
-} from "@/app/admin/exams/qrPdf";
+import { buildQrSheetPdf, readQrFontBytes } from "@/app/admin/exams/qrPdf";
 import { compareLabelStudents, parseCopies, parseSkip, resolveSheetOrigin, sessionQrUrl, type LabelStudent } from "@/app/admin/exams/labelSheet";
 import { PRE_S1_LEVEL } from "@/app/admin/examMode";
 import { INTAKE_RE } from "@/app/admin/students/intakeLabel";
@@ -253,11 +247,9 @@ export async function POST(request: NextRequest) {
 
   let pdf: Uint8Array;
   try {
-    const fontBytes = new Uint8Array(
-      await readFile(path.join(process.cwd(), "assets/fonts", QR_FONT_FILE)),
-    );
+    const fonts = await readQrFontBytes();
     pdf = await buildQrSheetPdf({
-      fontBytes,
+      ...fonts,
       students: labels,
       skipFirst,
       startEachStudentInNewColumn,

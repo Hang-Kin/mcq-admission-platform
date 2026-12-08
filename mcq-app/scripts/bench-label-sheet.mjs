@@ -9,10 +9,13 @@ import { PDFDict, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 
 register("../lib/preferences/node-register.mjs", import.meta.url);
 
-const { buildQrSheetPdf, QR_FONT_FILE } = await import("../app/admin/exams/qrPdf.ts");
+const { buildQrSheetPdf, QR_FONT_FILE, QR_FALLBACK_FONT_FILE } = await import("../app/admin/exams/qrPdf.ts");
 
 const fontBytes = new Uint8Array(
   readFileSync(new URL("../assets/fonts/" + QR_FONT_FILE, import.meta.url)),
+);
+const fallbackFontBytes = new Uint8Array(
+  readFileSync(new URL("../assets/fonts/" + QR_FALLBACK_FONT_FILE, import.meta.url)),
 );
 
 const surnames = ["CHAN", "CHEUNG", "WONG", "LEE", "NG", "LAM", "HO", "MA", "TANG", "AU YEUNG", "SITU", "CHOW"];
@@ -25,7 +28,7 @@ const given = [
   "HOI LAM",
   "TSZ CHING",
 ];
-const zh = ["陳大文", "張小明", "黃嘉欣", "李詠琴", "吳穎琛", "林凱琳", "何芷晴", "馬家俊", "鄧詠詩", "歐陽嘉寶", "司徒文軒", "周樂怡", "彧喆嬡堃", "𠜎", "㗎"];
+const zh = ["陳大文", "張小明", "黃嘉欣", "李詠琴", "吳穎琛", "林凱琳", "何芷晴", "馬家俊", "鄧詠詩", "歐陽嘉寶", "司徒文軒", "周樂怡", "彧喆嬡堃", "𠜎", "㗎", "錢莀", "王大为", "吳凱彦", "陳为文彦"];
 
 function student(index) {
   const number = String(1000 + (index % 9000)).padStart(4, "0").slice(-4);
@@ -59,6 +62,7 @@ async function run(count) {
   const started = performance.now();
   const bytes = await buildQrSheetPdf({
     fontBytes,
+    fallbackFontBytes,
     students,
     startEachStudentInNewColumn: true,
   });
@@ -78,6 +82,15 @@ async function run(count) {
     }),
   );
 }
+
+console.log(
+  JSON.stringify({
+    primaryFont: QR_FONT_FILE,
+    primaryBytes: fontBytes.length,
+    fallbackFont: QR_FALLBACK_FONT_FILE,
+    fallbackBytes: fallbackFontBytes.length,
+  }),
+);
 
 const only = process.argv[2];
 const counts = only ? [Number(only)] : [10, 50, 400];

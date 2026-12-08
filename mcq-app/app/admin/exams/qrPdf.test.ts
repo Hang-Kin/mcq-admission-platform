@@ -18,9 +18,12 @@ import {
   PAGE_WIDTH_MM,
   type LabelStudent,
 } from "./labelSheet.ts";
+import { transferQrPayload } from "./transferQr.ts";
 import {
   buildQrSheetPdf,
+  fontRuns,
   missingGlyphs,
+  QR_FALLBACK_FONT_FILE,
   QR_FONT_FILE,
   QrUnprintableNameError,
   type QrCard,
@@ -29,6 +32,13 @@ import {
 const fontBytes = new Uint8Array(
   readFileSync(fileURLToPath(new URL(`../../../assets/fonts/${QR_FONT_FILE}`, import.meta.url))),
 );
+const fallbackFontBytes = new Uint8Array(
+  readFileSync(fileURLToPath(new URL(`../../../assets/fonts/${QR_FALLBACK_FONT_FILE}`, import.meta.url))),
+);
+
+function buildSheet(input: Omit<Parameters<typeof buildQrSheetPdf>[0], "fallbackFontBytes">) {
+  return buildQrSheetPdf({ fallbackFontBytes, ...input });
+}
 
 const secretUrl = "https://qr-sheet-host.invalid/session/qr-secret-token-9f3a";
 const longEnglishName =
@@ -114,6 +124,28 @@ function darkPixelsInChineseBand(pdf: Uint8Array): number {
   return dark;
 }
 
+function embeddedFontNames(pdf: PDFDocument): string[] {
+  const names: string[] = [];
+  for (const [, object] of pdf.context.enumerateIndirectObjects()) {
+    const dict = object instanceof PDFRawStream ? object.dict : object instanceof PDFDict ? object : null;
+    if (!dict) continue;
+    const base = dict.get(PDFName.of("BaseFont"));
+    if (base) names.push(String(base));
+  }
+  return names;
+}
+
+function hasFont(pdf: PDFDocument, fragment: string): boolean {
+  return embeddedFontNames(pdf).some((name) => name.includes(fragment));
+}
+
+function pdfText(pdf: Uint8Array): string {
+  const dir = mkdtempSync(join(tmpdir(), "label-text-"));
+  const file = join(dir, "sheet.pdf");
+  writeFileSync(file, pdf);
+  return execFileSync("pdftotext", ["-enc", "UTF-8", file, "-"]).toString("utf8");
+}
+
 function pageContent(pdf: Uint8Array): string {
   const buf = Buffer.from(pdf);
   const src = buf.toString("latin1");
@@ -140,7 +172,7 @@ function pageContent(pdf: Uint8Array): string {
 }
 
 test("thirteen labels need two A4 pages and the link stays out of the text", async () => {
-  const pdf = await buildQrSheetPdf({
+  const pdf = await buildSheet({
     fontBytes,
     cards: Array.from({ length: 13 }, (_, index) => card(index + 1)),
   });
@@ -160,7 +192,7 @@ test("thirteen labels need two A4 pages and the link stays out of the text", asy
 });
 
 test("twelve labels stay on one page", async () => {
-  const pdf = await buildQrSheetPdf({
+  const pdf = await buildSheet({
     fontBytes,
     cards: Array.from({ length: 12 }, (_, index) => card(index + 1)),
   });
@@ -169,7 +201,7 @@ test("twelve labels stay on one page", async () => {
 });
 
 test("the page draws the English name, the number, and the year level in Times", async () => {
-  const pdf = await buildQrSheetPdf({
+  const pdf = await buildSheet({
     fontBytes,
     cards: [
       {
@@ -234,7 +266,7 @@ test("drawn text sits on the layout baselines and left of the QR", async () => {
   assert.equal(level?.font, "times-bold");
   assert.ok((level?.sizePt ?? 0) >= (number?.sizePt ?? 0));
 
-  const pdf = await buildQrSheetPdf({ fontBytes, students: [sample] });
+  const pdf = await buildSheet({ fontBytes, students: [sample] });
   const content = pageContent(pdf);
   const positions = [...content.matchAll(/1 0 0 1 ([0-9.]+) ([0-9.]+) Tm/g)].map((match) => ({
     x: Number(match[1]),
@@ -302,7 +334,7 @@ test("a long English name and a long Chinese name stay out of the QR", async () 
     assert.ok(line.xMm + line.widthMm <= (label?.qr.xMm ?? 0) + 0.05);
     assert.ok(line.sizePt >= 8);
   }
-  const built = await buildQrSheetPdf({ fontBytes, students: [sample] });
+  const built = await buildSheet({ fontBytes, students: [sample] });
   const loaded = await PDFDocument.load(built);
   assert.equal(loaded.getPageCount(), 1);
 });
@@ -324,7 +356,7 @@ test("Traditional Chinese is drawn with the embedded Noto font", async () => {
   });
   const noto = await pdf.embedFont(fontBytes, { subset: false });
   assert.equal(missingGlyphs(new Set(noto.getCharacterSet()), "彧喆嬡堃"), "");
-  const built = await buildQrSheetPdf({ fontBytes, cards: [sample] });
+  const built = await buildSheet({ fontBytes, cards: [sample] });
   const loaded = await PDFDocument.load(built);
   assert.equal(loaded.getPageCount(), 1);
   const content = pageContent(built);
@@ -333,8 +365,8 @@ test("Traditional Chinese is drawn with the embedded Noto font", async () => {
 });
 
 test("cut guides are off unless asked for", async () => {
-  const plain = await buildQrSheetPdf({ fontBytes, cards: [card(1)] });
-  const guided = await buildQrSheetPdf({ fontBytes, cards: [card(1)], cutGuides: true });
+  const plain = await buildSheet({ fontBytes, cards: [card(1)] });
+  const guided = await buildSheet({ fontBytes, cards: [card(1)], cutGuides: true });
   assert.equal(pageContent(plain).includes("[3 2]"), false);
   assert.equal(pageContent(guided).includes("[3 2]"), true);
 });
@@ -347,7 +379,7 @@ test("a character the font lacks stops the sheet and names the student", async (
     applicationNumber: "2408",
   });
   await assert.rejects(
-    () => buildQrSheetPdf({ fontBytes, cards: [good, bad] }),
+    () => buildSheet({ fontBytes, cards: [good, bad] }),
     (error: unknown) => {
       assert.ok(error instanceof QrUnprintableNameError);
       assert.match(error.message, /2408/);
@@ -365,7 +397,7 @@ test("a character the font lacks stops the sheet and names the student", async (
 test("an English name Times cannot encode names the student", async () => {
   await assert.rejects(
     () =>
-      buildQrSheetPdf({
+      buildSheet({
         fontBytes,
         cards: [card(1, { name: "Chan 李", chineseName: "嬡", applicationNumber: "2408" })],
       }),
@@ -382,18 +414,18 @@ test("an English name Times cannot encode names the student", async () => {
   );
 });
 
-test("a character dropped from the reduced Noto file names the student", async () => {
+test("a character in neither font names the student", async () => {
   await assert.rejects(
     () =>
-      buildQrSheetPdf({
+      buildSheet({
         fontBytes,
-        cards: [card(1, { name: "Ada Wong", chineseName: "陳Ä", applicationNumber: "1009" })],
+        cards: [card(1, { name: "Ada Wong", chineseName: "陳𠀀", applicationNumber: "1009" })],
       }),
     (error: unknown) => {
       assert.ok(error instanceof QrUnprintableNameError);
       assert.match(error.message, /1009/);
       assert.match(error.message, /Ada Wong/);
-      assert.match(error.message, /Ä/);
+      assert.match(error.message, /𠀀/);
       assert.equal(error.message.includes("WinAnsi cannot encode"), false);
       return true;
     },
@@ -410,7 +442,7 @@ test("transfer copies share one QR image and a second download matches", async (
     qrUrl: `EN: CHAN TAI MAN\nZH: ${index === 1 ? "陳大文" : ""}\nNO: 100${index}`,
     copies: 6,
   }));
-  const pdf = await buildQrSheetPdf({
+  const pdf = await buildSheet({
     fontBytes,
     students,
     startEachStudentInNewColumn: true,
@@ -423,7 +455,7 @@ test("transfer copies share one QR image and a second download matches", async (
     "EN: CHAN TAI MAN\nZH: \nNO: 1002",
     "EN: CHAN TAI MAN\nZH: 陳大文\nNO: 1001",
   ]);
-  const again = await buildQrSheetPdf({
+  const again = await buildSheet({
     fontBytes,
     students,
     startEachStudentInNewColumn: true,
@@ -443,7 +475,7 @@ test("a third transfer student starts the next page", async () => {
     qrUrl: `EN: CHAN TAI MAN\nZH: 陳大文\nNO: 100${index}`,
     copies: 6,
   }));
-  const pdf = await buildQrSheetPdf({
+  const pdf = await buildSheet({
     fontBytes,
     students,
     startEachStudentInNewColumn: true,
@@ -454,7 +486,7 @@ test("a third transfer student starts the next page", async () => {
 });
 
 test("a rare Hong Kong character still paints on the label", async () => {
-  const pdf = await buildQrSheetPdf({
+  const pdf = await buildSheet({
     fontBytes,
     cards: [
       card(1, {
@@ -466,12 +498,15 @@ test("a rare Hong Kong character still paints on the label", async () => {
   });
   const dark = darkPixelsInChineseBand(pdf);
   assert.ok(dark > 400, String(dark));
+  const loaded = await PDFDocument.load(pdf);
+  assert.equal(hasFont(loaded, "NotoSansHK"), true);
+  assert.equal(hasFont(loaded, "NotoSansSC"), false);
 });
 
 test("a Chinese character the font lacks names the student", async () => {
   await assert.rejects(
     () =>
-      buildQrSheetPdf({
+      buildSheet({
         fontBytes,
         cards: [card(1, { name: "Ada Wong", chineseName: "陳😀", applicationNumber: "1008" })],
       }),
@@ -484,4 +519,99 @@ test("a Chinese character the font lacks names the student", async () => {
       return true;
     },
   );
+});
+
+test("a character in both fonts stays on the Hong Kong font", () => {
+  const shared = "陳".codePointAt(0) ?? 0;
+  const onlyFallback = "为".codePointAt(0) ?? 0;
+  assert.deepEqual(fontRuns("陳为", new Set([shared]), new Set([shared, onlyFallback])), [
+    { font: "primary", text: "陳" },
+    { font: "fallback", text: "为" },
+  ]);
+});
+
+test("莀, 为, and 彦 paint from the fallback and the QR keeps the original text", async () => {
+  const rows = [
+    { englishName: "QIAN CHEN", chineseName: "錢莀", applicationNumber: "6097" },
+    { englishName: "WANG DAWEI", chineseName: "王大为", applicationNumber: "6518" },
+    { englishName: "WU HOI YIN", chineseName: "吳凱彦", applicationNumber: "6546" },
+  ];
+  const students: LabelStudent[] = rows.map((row) => ({
+    id: row.applicationNumber,
+    englishName: row.englishName,
+    chineseName: row.chineseName,
+    applicationNumber: row.applicationNumber,
+    level: "S3",
+    qrUrl: transferQrPayload(row),
+    copies: 1,
+  }));
+  for (const row of rows) {
+    assert.equal(transferQrPayload(row).includes(row.chineseName), true);
+  }
+  const pdf = await buildSheet({ fontBytes, students });
+  const decoded = await embeddedQrText(pdf);
+  assert.deepEqual(
+    decoded.sort(),
+    students.map((student) => student.qrUrl).sort(),
+  );
+  const stored = decoded.join("\n");
+  assert.equal(stored.includes("莀"), true);
+  assert.equal(stored.includes("为"), true);
+  assert.equal(stored.includes("彦"), true);
+  assert.equal(stored.includes("為"), false);
+  assert.equal(stored.includes("彥"), false);
+  assert.ok(pdf.byteLength < fallbackFontBytes.byteLength, String(pdf.byteLength));
+  const loadedFonts = await PDFDocument.load(pdf);
+  assert.equal(hasFont(loadedFonts, "NotoSansSC"), true);
+
+  const fallbackOnly = await buildSheet({
+    fontBytes,
+    cards: [card(1, { name: "QIAN CHEN", chineseName: "莀为彦", applicationNumber: "6097" })],
+  });
+  const empty = await buildSheet({
+    fontBytes,
+    cards: [card(1, { name: "QIAN CHEN", chineseName: "", applicationNumber: "6097" })],
+  });
+  const painted = darkPixelsInChineseBand(fallbackOnly);
+  const blank = darkPixelsInChineseBand(empty);
+  assert.ok(painted - blank > 200, `${painted} vs ${blank}`);
+  const text = pdfText(fallbackOnly);
+  assert.equal(text.includes("莀为彦"), true);
+  assert.equal(text.includes("為"), false);
+  assert.equal(text.includes("彥"), false);
+});
+
+test("a mixed Traditional and Simplified name is printed unchanged", async () => {
+  const chineseName = "陳为文彦";
+  const payload = transferQrPayload({
+    englishName: "CHAN DAI MAN",
+    chineseName,
+    applicationNumber: "2408",
+  });
+  assert.equal(payload, "EN: CHAN DAI MAN\nZH: 陳为文彦\nNO: 2408");
+  const pdf = await buildSheet({
+    fontBytes,
+    students: [
+      {
+        id: "mixed",
+        englishName: "CHAN DAI MAN",
+        chineseName,
+        applicationNumber: "2408",
+        level: "S1",
+        qrUrl: payload,
+        copies: 1,
+      },
+    ],
+  });
+  const decoded = await embeddedQrText(pdf);
+  assert.deepEqual(decoded, [payload]);
+  const text = pdfText(pdf);
+  assert.equal(text.includes(chineseName), true);
+  assert.equal(text.includes("為"), false);
+  assert.equal(text.includes("彥"), false);
+  const loaded = await PDFDocument.load(pdf);
+  assert.equal(hasFont(loaded, "NotoSansHK"), true);
+  assert.equal(hasFont(loaded, "NotoSansSC"), true);
+  const painted = darkPixelsInChineseBand(pdf);
+  assert.ok(painted > 200, String(painted));
 });
