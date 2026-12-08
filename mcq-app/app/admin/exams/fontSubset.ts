@@ -1,8 +1,8 @@
 import subsetFont from "subset-font";
 
 /**
- * Shrink Noto Sans HK with HarfBuzz before it is embedded.
- * pdf-lib's own subset of this CFF font writes outlines that viewers cannot paint,
+ * Shrink a label font with HarfBuzz before it is embedded.
+ * pdf-lib's own subset of these CFF fonts writes outlines that viewers cannot paint,
  * so the already-small font is embedded later with subset: false.
  * HarfBuzz keeps the advance widths of the glyphs it keeps.
  */

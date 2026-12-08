@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, setFillingColor, StandardFonts, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import { toBuffer } from "qrcode";
@@ -15,6 +18,42 @@ import {
 } from "./labelSheet";
 
 export const QR_FONT_FILE = "NotoSansHK-TC.otf";
+/** Simplified Chinese fallback for characters Noto Sans HK does not contain. */
+export const QR_FALLBACK_FONT_FILE = "NotoSansSC-Regular.otf";
+
+export async function readQrFontBytes(root = process.cwd()): Promise<{
+  fontBytes: Uint8Array;
+  fallbackFontBytes: Uint8Array;
+}> {
+  const dir = path.join(root, "assets/fonts");
+  const [primary, fallback] = await Promise.all([
+    readFile(path.join(dir, QR_FONT_FILE)),
+    readFile(path.join(dir, QR_FALLBACK_FONT_FILE)),
+  ]);
+  return {
+    fontBytes: new Uint8Array(primary),
+    fallbackFontBytes: new Uint8Array(fallback),
+  };
+}
+
+export type GlyphRun = { font: "primary" | "fallback"; text: string };
+
+/** Primary font first. Fallback only when the primary font has no glyph. */
+export function fontRuns(
+  text: string,
+  primary: ReadonlySet<number>,
+  fallback: ReadonlySet<number>,
+): GlyphRun[] {
+  const runs: GlyphRun[] = [];
+  for (const char of text) {
+    const code = char.codePointAt(0);
+    const font = code != null && !primary.has(code) && fallback.has(code) ? "fallback" : "primary";
+    const last = runs[runs.length - 1];
+    if (last && last.font === font) last.text += char;
+    else runs.push({ font, text: char });
+  }
+  return runs;
+}
 
 // pdf-lib paints with its own colour values. It cannot read the CSS variables in app/globals.css.
 // Printed labels stay black.
@@ -104,19 +143,52 @@ function fontCharacters(bytes: Uint8Array): Set<number> {
   return new Set(face.characterSet ?? []);
 }
 
+type CjkFaces = {
+  noto: PDFFont;
+  notoFallback: PDFFont | null;
+  primarySet: ReadonlySet<number>;
+  fallbackSet: ReadonlySet<number>;
+};
+
+function coveredCharacters(primary: ReadonlySet<number>, fallback: ReadonlySet<number>): Set<number> {
+  const covered = new Set<number>(primary);
+  for (const code of fallback) covered.add(code);
+  return covered;
+}
+
+/** Characters the primary font will draw, then characters only the fallback can draw. */
+function splitUsedCharacters(
+  text: string,
+  primary: ReadonlySet<number>,
+  fallback: ReadonlySet<number>,
+): { primaryText: string; fallbackText: string } {
+  let primaryText = "";
+  let fallbackText = "";
+  const seen = new Set<number>();
+  for (const char of text) {
+    const code = char.codePointAt(0);
+    if (code == null || seen.has(code)) continue;
+    seen.add(code);
+    if (primary.has(code)) primaryText += char;
+    else if (fallback.has(code)) fallbackText += char;
+  }
+  return { primaryText, fallbackText };
+}
+
 function unprintableNames(
   students: LabelStudent[],
   timesSet: ReadonlySet<number>,
-  notoSet: ReadonlySet<number>,
+  primarySet: ReadonlySet<number>,
+  fallbackSet: ReadonlySet<number>,
 ): UnprintableStudent[] {
+  const cjk = coveredCharacters(primarySet, fallbackSet);
   const unprintable: UnprintableStudent[] = [];
   for (const student of students) {
     const code = pdfPlainText(student.applicationNumber);
     const english = pdfPlainText(student.englishName);
     const chinese = pdfPlainText(student.chineseName);
     const level = pdfPlainText(student.level);
-    const missing =
-      missingGlyphs(timesSet, `${code}${english}${level}`) + missingGlyphs(notoSet, chinese);
+    const missing = missingGlyphs(timesSet, `${code}${english}${level}`) + missingGlyphs(cjk, chinese);
     if (missing.length > 0) {
       unprintable.push({ applicationNumber: code, name: english, chineseName: chinese, missing });
     }
@@ -124,8 +196,25 @@ function unprintableNames(
   return unprintable;
 }
 
+function faceForRun(font: GlyphRun["font"], faces: CjkFaces): PDFFont {
+  if (font === "fallback") {
+    if (!faces.notoFallback) throw new Error("The fallback font was not embedded.");
+    return faces.notoFallback;
+  }
+  return faces.noto;
+}
+
+function cjkWidth(text: string, size: number, faces: CjkFaces): number {
+  let width = 0;
+  for (const run of fontRuns(text, faces.primarySet, faces.fallbackSet)) {
+    width += faceForRun(run.font, faces).widthOfTextAtSize(run.text, size);
+  }
+  return width;
+}
+
 export async function buildQrSheetPdf(input: {
   fontBytes: Uint8Array;
+  fallbackFontBytes: Uint8Array;
   students?: LabelStudent[];
   /** One label each. Kept so a caller can pass a flat list of cards. */
   cards?: QrCard[];
@@ -144,9 +233,11 @@ export async function buildQrSheetPdf(input: {
   const times = await pdf.embedFont(StandardFonts.TimesRoman);
   const timesBold = await pdf.embedFont(StandardFonts.TimesRomanBold);
   const timesSet = new Set(times.getCharacterSet());
-  // Check the full Noto file first. A later HarfBuzz subset must not hide a missing character.
-  const fullNoto = fontCharacters(input.fontBytes);
-  const unprintable = unprintableNames(students, timesSet, fullNoto);
+  // Check the full font files first. A later HarfBuzz subset must not hide a missing character.
+  // Chinese is printed as stored. It is not converted between Simplified and Traditional.
+  const fullPrimary = fontCharacters(input.fontBytes);
+  const fullFallback = fontCharacters(input.fallbackFontBytes);
+  const unprintable = unprintableNames(students, timesSet, fullPrimary, fullFallback);
   if (unprintable.length > 0) throw new QrUnprintableNameError(unprintable);
 
   const cleaned = students.map((student) => ({
@@ -156,18 +247,26 @@ export async function buildQrSheetPdf(input: {
     applicationNumber: pdfPlainText(student.applicationNumber),
     level: pdfPlainText(student.level),
   }));
-  // NotoSansHK-TC.otf is a CFF font. pdf-lib's own subset writes outlines that do not paint.
-  // HarfBuzz subsets it first, and the small font is embedded whole (subset: false).
-  const subsetBytes = await subsetLabelFont(
-    input.fontBytes,
+  const used = splitUsedCharacters(
     cleaned.map((student) => student.chineseName).join(""),
+    fullPrimary,
+    fullFallback,
   );
-  const subsetNoto = fontCharacters(subsetBytes);
-  const dropped = unprintableNames(cleaned, timesSet, subsetNoto);
+  // Both label fonts are CFF. pdf-lib's own subset writes outlines that do not paint.
+  // HarfBuzz subsets each font to the characters it will draw, then that small font is embedded whole.
+  const primaryBytes = await subsetLabelFont(input.fontBytes, used.primaryText);
+  const fallbackBytes =
+    used.fallbackText.length > 0 ? await subsetLabelFont(input.fallbackFontBytes, used.fallbackText) : null;
+  const primarySet = fontCharacters(primaryBytes);
+  const fallbackSet = fallbackBytes ? fontCharacters(fallbackBytes) : new Set<number>();
+  const dropped = unprintableNames(cleaned, timesSet, primarySet, fallbackSet);
   if (dropped.length > 0) throw new QrUnprintableNameError(dropped);
-  const noto = await pdf.embedFont(subsetBytes, { subset: false });
+  const noto = await pdf.embedFont(primaryBytes, { subset: false });
+  const notoFallback = fallbackBytes ? await pdf.embedFont(fallbackBytes, { subset: false }) : null;
+  const faces: CjkFaces = { noto, notoFallback, primarySet, fallbackSet };
   const measure: TextMeasure = (text, font, size) => {
-    const face = font === "noto" ? noto : font === "times-bold" ? timesBold : times;
+    if (font === "noto") return cjkWidth(text, size, faces);
+    const face = font === "times-bold" ? timesBold : times;
     return face.widthOfTextAtSize(text, size);
   };
   const sheet = layoutLabelSheet(cleaned, {
@@ -210,7 +309,7 @@ export async function buildQrSheetPdf(input: {
   };
   for (const laidOut of sheet.pages) {
     const page = pdf.addPage([width, height]);
-    await drawPage(page, times, timesBold, noto, laidOut, height, imageFor);
+    await drawPage(page, times, timesBold, faces, laidOut, height, imageFor);
   }
   return pdf.save();
 }
@@ -235,12 +334,13 @@ async function drawPage(
   page: PDFPage,
   times: PDFFont,
   timesBold: PDFFont,
-  noto: PDFFont,
+  faces: CjkFaces,
   laidOut: LaidOutSheet["pages"][number],
   pageHeightPt: number,
   imageFor: (value: string) => Promise<PDFImage>,
 ) {
-  const fontFor = (name: LabelFont) => (name === "noto" ? noto : name === "times-bold" ? timesBold : times);
+  const fontFor = (name: LabelFont) =>
+    name === "noto" ? faces.noto : name === "times-bold" ? timesBold : times;
   for (const guide of laidOut.guides) {
     page.drawLine({
       start: { x: mmToPt(guide.x1Mm), y: pdfY(guide.y1Mm, pageHeightPt) },
@@ -252,7 +352,8 @@ async function drawPage(
   }
   for (const label of laidOut.labels) {
     for (const line of label.lines) {
-      drawLine(page, line, fontFor(line.font), pageHeightPt);
+      if (line.font === "noto") drawCjkLine(page, line, faces, pageHeightPt);
+      else drawLine(page, line, fontFor(line.font), pageHeightPt);
     }
     if (!label.qrUrl) continue;
     const image = await imageFor(label.qrUrl);
@@ -269,4 +370,15 @@ async function drawPage(
 function drawLine(page: PDFPage, line: LaidOutLine, font: PDFFont, pageHeightPt: number) {
   if (!line.text) return;
   drawInkText(page, line.text, font, mmToPt(line.xMm), pdfY(line.baselineFromTopMm, pageHeightPt), line.sizePt);
+}
+
+function drawCjkLine(page: PDFPage, line: LaidOutLine, faces: CjkFaces, pageHeightPt: number) {
+  if (!line.text) return;
+  const y = pdfY(line.baselineFromTopMm, pageHeightPt);
+  let x = mmToPt(line.xMm);
+  for (const run of fontRuns(line.text, faces.primarySet, faces.fallbackSet)) {
+    const face = faceForRun(run.font, faces);
+    drawInkText(page, run.text, face, x, y, line.sizePt);
+    x += face.widthOfTextAtSize(run.text, line.sizePt);
+  }
 }

@@ -80,7 +80,7 @@ function drawSheetPage(
       if (!line.text) continue;
       const family =
         line.font === "noto"
-          ? '"Noto Sans HK", "Noto Sans TC", "PingFang HK", "Microsoft JhengHei", sans-serif'
+          ? '"Noto Sans HK", "Noto Sans SC", "Noto Sans TC", "PingFang HK", "Microsoft JhengHei", sans-serif'
           : '"Times New Roman", Times, serif';
       const weight = line.font === "times-bold" ? "700" : "400";
       const size = line.sizePt * (96 / 72);

@@ -50,7 +50,7 @@ function lineStyle(line: LaidOutLine): { className: string; style: CSSProperties
       fontSize: fontSize(line.sizePt),
       fontWeight: line.font === "times-bold" ? 700 : 400,
       fontFamily: cjk
-        ? '"Noto Sans HK", "Noto Sans TC", "PingFang HK", "Microsoft JhengHei", sans-serif'
+        ? '"Noto Sans HK", "Noto Sans SC", "Noto Sans TC", "PingFang HK", "Microsoft JhengHei", sans-serif'
         : '"Times New Roman", Times, serif',
       lineHeight: 1,
       transform: "translateY(-0.8em)",

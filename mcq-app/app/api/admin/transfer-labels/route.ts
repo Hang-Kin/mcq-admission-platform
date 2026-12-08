@@ -1,10 +1,7 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-
 import { zipSync } from "fflate";
 import { NextResponse, type NextRequest } from "next/server";
 
-import { buildQrSheetPdf, QR_FONT_FILE } from "@/app/admin/exams/qrPdf";
+import { buildQrSheetPdf, readQrFontBytes } from "@/app/admin/exams/qrPdf";
 import { parseCopies, parseSkip } from "@/app/admin/exams/labelSheet";
 import {
   buildTransferLabels,
@@ -138,13 +135,13 @@ export async function POST(request: NextRequest) {
   }
 
   const groups = splitLabelGroups(built.labels, perFile);
-  const fontBytes = new Uint8Array(await readFile(path.join(process.cwd(), "assets/fonts", QR_FONT_FILE)));
+  const fonts = await readQrFontBytes();
   const pdfs: Uint8Array[] = [];
   try {
     for (const group of groups) {
       pdfs.push(
         await buildQrSheetPdf({
-          fontBytes,
+          ...fonts,
           students: group,
           skipFirst,
           startEachStudentInNewColumn: body.startEachStudentInNewColumn === true,
