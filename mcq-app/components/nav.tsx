@@ -10,7 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 import { hasEnvVars } from "@/lib/utils";
 
 import { ShellText } from "@/components/nav-shell-text";
-import { currentExamMode } from "@/app/admin/exams/examInsert";
+import type { ExamMode } from "@/app/admin/examMode";
 
 import { NavBar } from "./nav-bar";
 import { staffNavMenu } from "./nav-menu";
@@ -88,8 +88,7 @@ async function SessionSlot({ layout }: { layout: "menu" | "list" }) {
   return <SessionControls session={session} layout={layout} />;
 }
 
-export async function Nav() {
-  const examMode = await currentExamMode();
+export function Nav({ examMode = "pre-s1" }: { examMode?: ExamMode }) {
   return (
     <NavBar
       sections={staffNavMenu}

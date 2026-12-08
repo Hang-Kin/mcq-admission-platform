@@ -1,5 +1,7 @@
 import { Suspense, type ReactNode } from "react";
 
+import { currentExamMode } from "@/app/admin/exams/examInsert";
+import type { ExamMode } from "@/app/admin/examMode";
 import { Nav } from "@/components/nav";
 import { PreferencesProvider } from "@/components/nav-preferences";
 import { StaffNavGate } from "@/components/staff-nav-gate";
@@ -7,17 +9,24 @@ import { staffNavVisible } from "@/components/staff-nav";
 import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/preferences/preferences";
 import { readServerPreferences } from "@/lib/preferences/server";
 
-function NavChrome({ initial }: { initial: Preferences }) {
+function NavChrome({
+  initial,
+  examMode = "pre-s1",
+}: {
+  initial: Preferences;
+  examMode?: ExamMode;
+}) {
   return (
     <PreferencesProvider initial={initial}>
-      <Nav />
+      <Nav examMode={examMode} />
     </PreferencesProvider>
   );
 }
 
 async function SavedNavChrome() {
   const initial = await readServerPreferences();
-  return <NavChrome initial={initial} />;
+  const examMode = await currentExamMode();
+  return <NavChrome initial={initial} examMode={examMode} />;
 }
 
 export function SiteFrame({
