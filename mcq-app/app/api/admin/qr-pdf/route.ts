@@ -7,8 +7,9 @@ import { createPendingQrCodes, loadPendingQrCodes } from "@/app/admin/exams/qrCo
 import {
   buildQrSheetPdf,
   QR_FONT_FILE,
-  type QrCard,
 } from "@/app/admin/exams/qrPdf";
+import { compareLabelStudents, parseCopies, parseSkip, resolveSheetOrigin, sessionQrUrl, type LabelStudent } from "@/app/admin/exams/labelSheet";
+import { PRE_S1_LEVEL } from "@/app/admin/examMode";
 import { INTAKE_RE } from "@/app/admin/students/intakeLabel";
 import { isMissingSchema } from "@/app/admin/students/schemaError";
 import { isStaffRole } from "@/lib/staffRole";
@@ -24,6 +25,18 @@ function jsonError(error: string, status: number) {
   return NextResponse.json({ error }, { status });
 }
 
+function copiesMap(value: unknown): Record<string, number> | null {
+  if (value == null) return {};
+  if (typeof value !== "object" || Array.isArray(value)) return null;
+  const copies: Record<string, number> = {};
+  for (const [id, raw] of Object.entries(value as Record<string, unknown>)) {
+    const parsed = parseCopies(raw);
+    if (!parsed) return null;
+    copies[id] = parsed;
+  }
+  return copies;
+}
+
 function stringList(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const ids: string[] = [];
@@ -34,9 +47,7 @@ function stringList(value: unknown): string[] {
 }
 
 function sheetOrigin(request: NextRequest): string {
-  const fromEnv = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") ?? "";
-  if (fromEnv.length > 0) return fromEnv;
-  return request.nextUrl.origin;
+  return resolveSheetOrigin(process.env.NEXT_PUBLIC_SITE_URL, request.nextUrl.origin);
 }
 
 function pdfFilename(intakes: string[]): string {
@@ -47,6 +58,57 @@ function pdfFilename(intakes: string[]): string {
   return "qr-codes.pdf";
 }
 
+type PrintRow = {
+  id: string;
+  name: string | null;
+  chinese_name: string | null;
+  application_number: string;
+  intake: string | null;
+  level: string | null;
+};
+
+function printRow(student: {
+  id: unknown;
+  name: unknown;
+  chinese_name: unknown;
+  application_number: unknown;
+  intake: unknown;
+  level?: unknown;
+}): PrintRow {
+  return {
+    id: String(student.id),
+    name: typeof student.name === "string" ? student.name : null,
+    chinese_name: typeof student.chinese_name === "string" ? student.chinese_name : null,
+    application_number: typeof student.application_number === "string" ? student.application_number : "",
+    intake: typeof student.intake === "string" ? student.intake : null,
+    level: typeof student.level === "string" && student.level.length > 0 ? student.level : null,
+  };
+}
+
+async function loadPrintStudents(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  ids: string[],
+): Promise<{ data: PrintRow[] | null; error: { code?: string; message?: string } | null }> {
+  const withLevel = await supabase
+    .from("students")
+    .select("id, name, chinese_name, application_number, intake, level")
+    .in("id", ids);
+  if (!isMissingSchema(withLevel.error)) {
+    return {
+      data: (withLevel.data ?? []).map((student) => printRow(student as PrintRow)),
+      error: withLevel.error,
+    };
+  }
+  const basic = await supabase
+    .from("students")
+    .select("id, name, chinese_name, application_number, intake")
+    .in("id", ids);
+  return {
+    data: (basic.data ?? []).map((student) => printRow(student)),
+    error: basic.error,
+  };
+}
+
 export async function POST(request: NextRequest) {
   let body: {
     examId?: unknown;
@@ -54,6 +116,10 @@ export async function POST(request: NextRequest) {
     mode?: unknown;
     questionSetNames?: unknown;
     questionCount?: unknown;
+    copies?: unknown;
+    skipFirst?: unknown;
+    startEachStudentInNewColumn?: unknown;
+    cutGuides?: unknown;
   };
   try {
     body = await request.json();
@@ -68,6 +134,11 @@ export async function POST(request: NextRequest) {
   if (!mode) return jsonError("invalid_json", 400);
   if (studentIds.length === 0) return jsonError("no_students_selected", 400);
   if (studentIds.length > MAX_STUDENTS) return jsonError("too_many_students", 400);
+  const copies = copiesMap(body.copies);
+  const skipFirst = parseSkip(body.skipFirst);
+  if (!copies || skipFirst == null) return jsonError("invalid_json", 400);
+  const startEachStudentInNewColumn = body.startEachStudentInNewColumn === true;
+  const cutGuides = body.cutGuides === true;
 
   const supabase = await createClient();
   const {
@@ -136,13 +207,10 @@ export async function POST(request: NextRequest) {
     return jsonError("nothing_to_print", 400);
   }
 
-  const { data: studentRows, error: studentError } = await supabase
-    .from("students")
-    .select("id, name, chinese_name, application_number, intake")
-    .in(
-      "id",
-      batch.created.map((row) => row.studentId),
-    );
+  const { data: studentRows, error: studentError } = await loadPrintStudents(
+    supabase,
+    batch.created.map((row) => row.studentId),
+  );
   if (studentError) {
     if (isMissingSchema(studentError)) return jsonError("intake_not_ready", 400);
     return jsonError("could_not_create_codes", 500);
@@ -157,33 +225,44 @@ export async function POST(request: NextRequest) {
         applicationNumber:
           typeof student.application_number === "string" ? student.application_number : "",
         intake: typeof student.intake === "string" ? student.intake : "",
+        level: typeof student.level === "string" && student.level.length > 0 ? student.level : PRE_S1_LEVEL,
       },
     ]),
   );
 
   const origin = sheetOrigin(request);
-  const cards: QrCard[] = [];
+  const labels: LabelStudent[] = [];
   const intakes: string[] = [];
   for (const row of batch.created) {
     const student = studentsById.get(row.studentId);
     if (!student || student.applicationNumber.length === 0) continue;
     if (student.intake) intakes.push(student.intake);
-    cards.push({
-      name: student.name,
+    const count = copies[row.studentId] ?? 1;
+    labels.push({
+      id: row.studentId,
+      englishName: student.name,
       chineseName: student.chineseName,
       applicationNumber: student.applicationNumber,
-      url: `${origin}/session/${row.token}`,
+      level: student.level,
+      qrUrl: sessionQrUrl(origin, row.token),
+      copies: count,
     });
   }
-  cards.sort((a, b) => a.applicationNumber.localeCompare(b.applicationNumber) || a.name.localeCompare(b.name));
-  if (cards.length === 0) return jsonError("could_not_create_codes", 500);
+  labels.sort(compareLabelStudents);
+  if (labels.length === 0) return jsonError("could_not_create_codes", 500);
 
   let pdf: Uint8Array;
   try {
     const fontBytes = new Uint8Array(
       await readFile(path.join(process.cwd(), "assets/fonts", QR_FONT_FILE)),
     );
-    pdf = await buildQrSheetPdf({ fontBytes, cards });
+    pdf = await buildQrSheetPdf({
+      fontBytes,
+      students: labels,
+      skipFirst,
+      startEachStudentInNewColumn,
+      cutGuides,
+    });
   } catch (error) {
     if (error instanceof Error && error.name === "QrUnprintableNameError") {
       return NextResponse.json(
@@ -210,7 +289,7 @@ export async function POST(request: NextRequest) {
       "Content-Disposition": `attachment; filename="${downloadName}"`,
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
-      "X-Qr-Count": String(cards.length),
+      "X-Qr-Count": String(labels.length),
       "X-Qr-Skipped-Started": String(batch.skippedStarted),
       "X-Qr-Skipped-Missing": String(batch.skippedMissing),
       "X-Qr-Skipped-Failed": String(batch.skippedFailed),

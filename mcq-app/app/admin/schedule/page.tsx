@@ -6,6 +6,10 @@ import { isStaffRole } from "@/lib/staffRole";
 import { createClient } from "@/lib/supabase/server";
 
 import { QrGeneratorClient } from "../exams/QrGeneratorClient";
+import { resolveSheetOrigin } from "../exams/labelSheet";
+import { currentExamMode } from "../exams/examInsert";
+import { examInMode, studentInMode } from "../examMode";
+import { loadExamRows, loadStudentRoster } from "../students/loadRoster";
 import { normalizeInstanceStatus, type QrStudent } from "../exams/qrTypes";
 import { isStartInNext24Hours, nextExamId } from "../homeChecklist";
 import {
@@ -53,12 +57,6 @@ type DrawRecord = {
   position: number | null;
 };
 
-type ExamRow = {
-  id: string;
-  name: string | null;
-  created_at: string | null;
-};
-
 type SectionRow = {
   exam_id: string;
   subject: string | null;
@@ -73,6 +71,7 @@ export default async function SchedulePage({
 }) {
   const { exam: examParam, new: newExam, archived: archivedParam } = await searchParams;
   const showArchived = archivedParam === "1";
+  const mode = await currentExamMode();
   const nowMs = Date.now();
   const supabase = await createClient();
   const {
@@ -96,16 +95,12 @@ export default async function SchedulePage({
       .from("timeslots")
       .select("id, label, starts_at, ends_at, exam_id, archived_at")
       .order("starts_at", { ascending: true }),
-    supabase.from("exams").select("id, name, created_at").order("created_at", { ascending: false }),
+    loadExamRows(supabase),
     supabase.from("timeslot_draws").select("timeslot_id, subject, question_id, position"),
     supabase.from("test_instances").select("timeslot_id").not("started_at", "is", null),
     supabase.from("subject_topics").select("subject, category, display_order"),
     supabase.from("exam_sections").select("exam_id, subject, position, duration_minutes"),
-    supabase
-      .from("students")
-      .select("id, name, application_number, intake")
-      .order("intake", { ascending: false })
-      .order("application_number", { ascending: true }),
+    loadStudentRoster(supabase),
     supabase.from("test_instances").select("exam_id, student_id, status, access_token"),
     user
       ? supabase.from("profiles").select("role").eq("id", user.id).single()
@@ -134,7 +129,7 @@ export default async function SchedulePage({
 
   const slots = (resolvedSlots.data ?? []) as SlotRow[];
   const activeSlotRows = slots.filter((slot) => !slot.archived_at);
-  const exams = (examsResult.data ?? []) as ExamRow[];
+  const exams = examsResult.exams.filter((exam) => examInMode(exam.mode, mode, examsResult.modeReady));
   const draws = drawsResult.error ? [] : ((drawsResult.data ?? []) as DrawRecord[]);
   const lockedIds = new Set(
     (startedResult.error ? [] : (startedResult.data ?? []))
@@ -241,23 +236,32 @@ export default async function SchedulePage({
   const selectedSlots = activeSlotRows.filter((slot) => String(slot.exam_id ?? "") === selectedId);
   const prepareHere = Boolean(target && String(target.examId ?? "") === selectedId);
 
-  const intakeMissing = isMissingSchema(studentsResult.error);
-  const students = studentsResult.data ?? [];
+  const intakeMissing = !studentsResult.intakeReady;
+  const students = studentsResult.students.filter((student) =>
+    studentInMode(student.level, mode, studentsResult.levelReady),
+  );
   const studentIds = new Set(students.map((student) => String(student.id)));
   const instances = instancesResult.error ? [] : (instancesResult.data ?? []);
   const examInstances = instances.filter(
     (row) => selectedId != null && String(row.exam_id) === selectedId && studentIds.has(String(row.student_id ?? "")),
   );
   const statusByStudent = new Map<string, string>();
+  const tokenByStudent = new Map<string, string>();
   for (const row of examInstances) {
     statusByStudent.set(String(row.student_id), String(row.status ?? ""));
+    if (typeof row.access_token === "string" && row.access_token.length > 0) {
+      tokenByStudent.set(String(row.student_id), row.access_token);
+    }
   }
   const qrStudents: QrStudent[] = students.map((student) => ({
     id: String(student.id),
     name: student.name,
+    chineseName: student.chinese_name,
     application_number: String(student.application_number),
     intake: typeof student.intake === "string" ? student.intake : null,
+    level: student.level,
     instanceStatus: normalizeInstanceStatus(statusByStudent.get(String(student.id))),
+    accessToken: tokenByStudent.get(String(student.id)) ?? null,
   }));
   const codedStudentIds = new Set(
     examInstances
@@ -335,6 +339,11 @@ export default async function SchedulePage({
             ? `${selected.name?.trim() || "Exam"}. Math, then Chinese. Minutes come from Subject settings.`
             : "Name the exam. Math and Chinese are added for you."}
         </p>
+        {mode === "transfer" && !examsResult.modeReady ? (
+          <p className="text-sm text-muted-foreground"><T id="schedule.page.transferExamsWaiting" /></p>
+        ) : mode === "transfer" && exams.length === 0 ? (
+          <p className="text-sm text-muted-foreground"><T id="schedule.page.noTransferExams" /></p>
+        ) : null}
         {exams.length > 1 ? (
           <div className="flex flex-wrap gap-x-4 gap-y-2 pt-2">
             {exams.map((exam) => {
@@ -474,6 +483,8 @@ export default async function SchedulePage({
               usesSections
               plainLanguage
               primaryAction={focus === "codes" ? "create" : focus === "print" ? "print" : "none"}
+              mode={mode}
+              sheetOrigin={resolveSheetOrigin(process.env.NEXT_PUBLIC_SITE_URL, "")}
             />
           )}
         </section>

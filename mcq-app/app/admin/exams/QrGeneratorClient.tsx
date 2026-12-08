@@ -26,6 +26,12 @@ import {
   isPendingStudent,
   studentsInIntake,
 } from "./intakeSelect";
+import { LabelSheetEditor } from "./LabelSheetEditor";
+import { sessionQrUrl } from "./labelSheet";
+import { orderedLabelStudents } from "./labelSettings";
+import type { LabelSettings } from "./labelSettings";
+import type { ExamMode } from "@/app/admin/examMode";
+import { PRE_S1_LEVEL } from "@/app/admin/examMode";
 import { API_ERROR_COPY, validateGeneratePicker } from "./qrValidation";
 import type { QrStudent, QuestionSetOption } from "./qrTypes";
 
@@ -69,6 +75,8 @@ export function QrGeneratorClient({
   usesSections = false,
   plainLanguage = false,
   primaryAction = "create",
+  mode = "pre-s1",
+  sheetOrigin = "",
 }: {
   examId: string;
   students: QrStudent[];
@@ -76,6 +84,8 @@ export function QrGeneratorClient({
   usesSections?: boolean;
   plainLanguage?: boolean;
   primaryAction?: "create" | "print" | "none";
+  mode?: ExamMode;
+  sheetOrigin?: string;
 }) {
   const intakes = useMemo(() => intakesFromStudents(students), [students]);
   // Remember a choice only. The value shown is derived so a roster change
@@ -124,13 +134,17 @@ export function QrGeneratorClient({
     setMessage(null);
   }
 
-  async function downloadPdf(mode: "create" | "download") {
+  async function downloadPdf(settings: LabelSettings) {
     setError(null);
     setMessage(null);
     const studentIds = selectedStudentIds.filter((id) => visible.some((student) => student.id === id));
+    const printableIds = studentIds.filter((id) => {
+      const student = visible.find((item) => item.id === id);
+      return student ? isPendingStudent(student.instanceStatus) : false;
+    });
     const parsedCount = Number(questionCount);
     const validation = validateGeneratePicker({
-      studentIds,
+      studentIds: printableIds,
       questionSetNames: selectedSets,
       questionCount: parsedCount,
       availableQuestionCount,
@@ -140,6 +154,10 @@ export function QrGeneratorClient({
       setError(validation.error);
       return;
     }
+    const confirmed = window.confirm(
+      "Download the sheet? This creates or replaces QR codes for students who have not started. Students who already started keep their code. Extra copies use the same code.",
+    );
+    if (!confirmed) return;
 
     setIsWorking(true);
     try {
@@ -148,11 +166,23 @@ export function QrGeneratorClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           usesSections
-            ? { examId, studentIds, mode }
+            ? {
+                examId,
+                studentIds: printableIds,
+                mode: "create",
+                copies: settings.copiesById,
+                skipFirst: settings.skipFirst,
+                startEachStudentInNewColumn: settings.startEachStudentInNewColumn,
+                cutGuides: settings.cutGuides,
+              }
             : {
                 examId,
-                studentIds,
-                mode,
+                studentIds: printableIds,
+                mode: "create",
+                copies: settings.copiesById,
+                skipFirst: settings.skipFirst,
+                startEachStudentInNewColumn: settings.startEachStudentInNewColumn,
+                cutGuides: settings.cutGuides,
                 questionSetNames: selectedSets,
                 questionCount: parsedCount,
               },
@@ -169,7 +199,7 @@ export function QrGeneratorClient({
           payload?.message
         ) {
           setError(payload.message);
-        } else if (code === "nothing_to_print" && mode === "create") {
+        } else if (code === "nothing_to_print") {
           setError("No new codes. Students who already started were skipped.");
         } else {
           setError(API_ERROR_COPY[code] ?? "Could not download the QR codes. Try again.");
@@ -212,11 +242,39 @@ export function QrGeneratorClient({
     }
   }
 
-  const createProminent = !plainLanguage || primaryAction === "create";
-  const downloadProminent = plainLanguage && primaryAction === "print";
+  const origin = sheetOrigin || (typeof window === "undefined" ? "" : window.location.origin);
+  const selected = visible.filter((student) => selectedStudentIds.includes(student.id));
+  const printable = orderedLabelStudents(
+    selected
+      .filter((student) => isPendingStudent(student.instanceStatus))
+      .map((student) => ({
+        id: student.id,
+        englishName: student.name?.trim() || "",
+        chineseName: student.chineseName?.trim() || "",
+        applicationNumber: student.application_number,
+        level: student.level?.trim() || PRE_S1_LEVEL,
+        qrUrl: student.accessToken ? sessionQrUrl(origin, student.accessToken) : null,
+        copies: 1,
+      })),
+  );
+  const skippedNames = selected
+    .filter((student) => !isPendingStudent(student.instanceStatus))
+    .map((student) => studentLabel(student));
+  const sheetEditor = (
+    <LabelSheetEditor
+      examId={examId}
+      mode={mode}
+      students={printable}
+      skippedNames={skippedNames}
+      isWorking={isWorking}
+      error={error}
+      message={message}
+      onDownload={(settings) => void downloadPdf(settings)}
+    />
+  );
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8" data-primary-action={primaryAction}>
       <Card>
         <CardHeader>
           <CardTitle><T id="shell.nav.students" /></CardTitle>
@@ -299,26 +357,7 @@ export function QrGeneratorClient({
                 .
               </p>
             )}
-            {error ? <p className="text-sm text-destructive"><TText text={error} /></p> : null}
-            {message ? <p className="text-sm text-foreground"><TText text={message} /></p> : null}
-            <div className="flex flex-wrap gap-3">
-              <Button
-                type="button"
-                variant={createProminent ? "default" : "outline"}
-                className={plainLanguage ? "h-12 px-5 text-base" : undefined}
-                disabled={isWorking}
-                onClick={() => void downloadPdf("create")}
-              >
-                {isWorking ? <T id="shell.copy.working" /> : <T id="schedule.page.createCodes" />}
-              </Button>
-              <Button
-                type="button"
-                variant={downloadProminent ? "default" : "outline"}
-                className={plainLanguage ? "h-12 px-5 text-base" : undefined}
-                disabled={isWorking}
-                onClick={() => void downloadPdf("download")}
-              ><T id="schedule.page.downloadPdf" /></Button>
-            </div>
+            {sheetEditor}
           </CardContent>
         </Card>
       ) : (
@@ -361,14 +400,7 @@ export function QrGeneratorClient({
                 onChange={(event) => setQuestionCount(event.target.value)}
               />
             </div>
-            {error ? <p className="text-sm text-destructive"><TText text={error} /></p> : null}
-            {message ? <p className="text-sm text-foreground"><TText text={message} /></p> : null}
-            <div className="flex flex-wrap gap-3">
-              <Button type="button" disabled={isWorking} onClick={() => void downloadPdf("create")}>
-                {isWorking ? <T id="shell.copy.working" /> : <T id="schedule.page.createCodes" />}
-              </Button>
-              <Button type="button" variant="outline" disabled={isWorking} onClick={() => void downloadPdf("download")}><T id="schedule.page.downloadPdf" /></Button>
-            </div>
+            {sheetEditor}
           </CardContent>
         </Card>
       )}

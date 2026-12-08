@@ -6,7 +6,8 @@ batch, and do not re-apply a file that is already live.
 Applied live: 001 to 003 (as the phase_b and role migrations) and 006 to
 026 and 028, except 010, which has no file. 004 is a snapshot only. Do not
 apply it. 027, 029, 030, and 031 are applied on staging, NOT applied on
-live. Do not apply them to live until reviewed.
+live. Do not apply them to live until reviewed. 032 is not applied
+anywhere. Do not run it until it is reviewed.
 
 There is no migration 010. 005 was committed and then removed; it was
 never applied.
@@ -54,6 +55,7 @@ from those headers.
 | 029 | Applied on staging, NOT applied on live. Do not apply to live until reviewed. HIGH RISK. | Indexes for unindexed foreign keys. Wraps `auth.uid()` in the flagged policies. Removes duplicate permissive policies on `questions`, `exams`, and `profiles`. Final overlap check counts a pair only when role sets intersect (`&&`). | Not applied on live. |
 | 030 | Applied on staging, NOT applied on live. Do not apply to live until reviewed. HIGH RISK. | `start_session` also returns `saved_answers` for that token and session. Does not read or return the answer key. Grants restated, not widened. | Not applied on live. 025 remains the live `start_session` until this is reviewed. |
 | 031 | Applied on staging, NOT applied on live. Do not apply to live until reviewed. HIGH RISK. | Teachers may delete questions (`questions_delete_staff`). Recreates the staging policy set on `questions`, `exams`, and `profiles`. File only in this repo; do not run it here. | Not applied on live. |
+| 032 | Not applied anywhere. Do not run until reviewed. HIGH RISK. | `students.level` (default Pre S1) and `exams.mode` (default pre-s1). Unique key becomes (intake, level, application_number). No new RLS policy: existing row policies cover the new columns. | Not applied. |
 
 ## Do not apply
 
@@ -61,3 +63,4 @@ from those headers.
 - 005. Never applied. 011 already added those columns.
 - 025 and 028. Already live. The files match that history. Running them again is not this record.
 - 027, 029, 030, and 031. Applied on staging, NOT applied on live. Do not run them against live until they are reviewed. Do not run 031 from a cloud agent.
+- 032. Not applied anywhere. Year level and exam mode. Do not run it until reviewed.

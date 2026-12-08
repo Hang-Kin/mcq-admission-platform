@@ -23,6 +23,7 @@ import {
   type SittingWindow,
 } from "./sittingRules";
 import { validateSittingTime } from "./sittingsFlow";
+import { insertExam } from "../exams/examInsert";
 
 const SUBJECTS = ["Math", "Chinese"] as const;
 const DEFAULT_MINUTES: { Math: number; Chinese: number } = { Math: 7, Chinese: 8 };
@@ -140,27 +141,21 @@ export async function createNamedExam(formData: FormData): Promise<ActionResult>
   });
   if (!parsed.ok) return { error: parsed.error };
 
-  const { data, error } = await auth.supabase
-    .from("exams")
-    .insert({
-      name: parsed.payload.name,
-      duration_minutes: parsed.payload.duration_minutes,
-    })
-    .select("id")
-    .single();
-  if (error || !data) {
-    return { error: "Could not create this exam. You may not have permission." };
-  }
+  const created = await insertExam(auth.supabase, {
+    name: parsed.payload.name,
+    duration_minutes: parsed.payload.duration_minutes,
+  });
+  if ("error" in created) return { error: created.error };
 
   for (const subject of SUBJECTS) {
-    const subjectError = await ensureSubject(auth.supabase, data.id, subject, minutes[subject]);
+    const subjectError = await ensureSubject(auth.supabase, created.id, subject, minutes[subject]);
     if (subjectError) {
-      await auth.supabase.from("exams").delete().eq("id", data.id);
+      await auth.supabase.from("exams").delete().eq("id", created.id);
       return { error: subjectError };
     }
   }
 
-  refresh(data.id);
+  refresh(created.id);
 }
 
 export async function addMathAndChinese(formData: FormData): Promise<ActionResult> {

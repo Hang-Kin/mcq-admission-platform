@@ -14,17 +14,62 @@ import {
 } from "./importRoster";
 import { INTAKE_RE } from "./intakeLabel";
 import { manualStudentInsert, parseManualStudent } from "./manualStudent";
-import { INTAKE_WAITING_WRITE, isMissingSchema } from "./schemaError";
+import { INTAKE_WAITING_WRITE, isMissingSchema, LEVEL_WAITING_WRITE } from "./schemaError";
+import { isYearLevel, PRE_S1_LEVEL, type YearLevel } from "@/app/admin/examMode";
 
 export type CreateStudentResult = { error?: string } | void;
 
 export type ImportStudentsResult = { summary?: string; error?: string };
 
 function writeError(error: { code?: string; message?: string }): string {
-  if (isMissingSchema(error)) return INTAKE_WAITING_WRITE;
-  if (error.code === "23505") return "That 提交編號 is already in this intake.";
+  if (isMissingSchema(error)) return LEVEL_WAITING_WRITE;
+  if (error.code === "23505") return "That 提交編號 is already in this intake at this year level.";
   if (error.code === "23514") return "提交編號 must be 4 digits.";
   return "Could not add this student. You may not have permission.";
+}
+
+async function insertStudentRows(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  rows: Array<ReturnType<typeof manualStudentInsert>>,
+): Promise<{ error?: string; added: number }> {
+  if (rows.length === 0) return { added: 0 };
+  const first = await supabase.from("students").insert(rows);
+  if (!first.error) return { added: rows.length };
+  if (!isMissingSchema(first.error)) {
+    if (first.error.code === "23505" && rows.length > 1) {
+      let added = 0;
+      for (const row of rows) {
+        const result = await insertStudentRows(supabase, [row]);
+        if (result.error && result.error !== "That 提交編號 is already in this intake at this year level.") {
+          return { error: result.error, added };
+        }
+        if (!result.error) added += result.added;
+      }
+      return { added };
+    }
+    return { error: writeError(first.error), added: 0 };
+  }
+  if (rows.some((row) => row.level !== PRE_S1_LEVEL)) {
+    return { error: LEVEL_WAITING_WRITE, added: 0 };
+  }
+  const stripped = rows.map((row) => ({
+    name: row.name,
+    chinese_name: row.chinese_name,
+    application_number: row.application_number,
+    intake: row.intake,
+  }));
+  const second = await supabase.from("students").insert(stripped);
+  if (!second.error) return { added: rows.length };
+  if (second.error.code === "23505" && stripped.length > 1) {
+    let added = 0;
+    for (const row of stripped) {
+      const result = await supabase.from("students").insert(row);
+      if (!result.error) added += 1;
+      else if (result.error.code !== "23505") return { error: writeError(result.error), added };
+    }
+    return { added };
+  }
+  return { error: writeError(second.error), added: 0 };
 }
 
 export async function createStudent(formData: FormData): Promise<CreateStudentResult> {
@@ -32,21 +77,34 @@ export async function createStudent(formData: FormData): Promise<CreateStudentRe
   if ("error" in parsed) return { error: parsed.error };
 
   const supabase = await createClient();
-  const { error } = await supabase.from("students").insert(manualStudentInsert(parsed));
-
-  if (error) return { error: writeError(error) };
+  const inserted = await insertStudentRows(supabase, [manualStudentInsert(parsed)]);
+  if (inserted.error) return { error: inserted.error };
   revalidatePath("/admin/students");
   revalidatePath("/admin/schedule");
 }
 
 export async function listIntakeNumbers(
   intake: string,
+  level?: string,
 ): Promise<{ numbers?: string[]; error?: string }> {
   if (!INTAKE_RE.test(intake)) {
     return { error: "Choose an intake." };
   }
 
   const supabase = await createClient();
+  const yearLevel = isYearLevel(level) ? level : null;
+  if (yearLevel) {
+    const scoped = await supabase
+      .from("students")
+      .select("application_number")
+      .eq("intake", intake)
+      .eq("level", yearLevel);
+    if (!scoped.error) {
+      return { numbers: numbersFrom(scoped.data) };
+    }
+    if (!isMissingSchema(scoped.error)) return { error: "Could not check this intake." };
+  }
+
   const { data, error } = await supabase
     .from("students")
     .select("application_number")
@@ -55,19 +113,26 @@ export async function listIntakeNumbers(
     if (isMissingSchema(error)) return { error: INTAKE_WAITING_WRITE };
     return { error: "Could not check this intake." };
   }
+  return { numbers: numbersFrom(data) };
+}
 
-  const numbers = (data ?? []).flatMap((row) =>
+function numbersFrom(data: Array<{ application_number?: unknown }> | null): string[] {
+  return (data ?? []).flatMap((row) =>
     typeof row.application_number === "string" ? [row.application_number] : [],
   );
-  return { numbers };
 }
 
 export async function importStudents(input: {
   intake: string;
+  level?: string;
   rows: Array<{ applicationNumber: unknown; name: unknown; chineseName?: unknown }>;
 }): Promise<ImportStudentsResult> {
   const intake = INTAKE_RE.test(input.intake) ? input.intake : null;
   if (!intake) return { error: "Choose an intake." };
+  const level: YearLevel = isYearLevel(input.level) ? input.level : PRE_S1_LEVEL;
+  if (input.level != null && input.level !== "" && !isYearLevel(input.level)) {
+    return { error: "Choose a year level." };
+  }
   if (!Array.isArray(input.rows) || input.rows.length === 0) {
     return { error: "The file has no students." };
   }
@@ -79,20 +144,9 @@ export async function importStudents(input: {
   const invalidCount = normalized.filter((row) => "invalid" in row).length;
   const valid = normalized.flatMap((row) => ("invalid" in row ? [] : [row]));
   const supabase = await createClient();
-  const { data: existingRows, error: existingError } = await supabase
-    .from("students")
-    .select("application_number")
-    .eq("intake", intake);
-  if (existingError) {
-    if (isMissingSchema(existingError)) return { error: INTAKE_WAITING_WRITE };
-    return { error: "Could not check this intake." };
-  }
-
-  const existing = new Set(
-    (existingRows ?? []).flatMap((row) =>
-      typeof row.application_number === "string" ? [row.application_number] : [],
-    ),
-  );
+  const listed = await listIntakeNumbers(intake, level);
+  if (listed.error) return { error: listed.error };
+  const existing = new Set(listed.numbers ?? []);
   const classified = classifyRosterRows(
     valid.map((row, index) => ({
       line: index + 2,
@@ -104,7 +158,6 @@ export async function importStudents(input: {
   );
   const toInsert = rowsToInsert(classified);
   let added = 0;
-  let alreadyFromRace = 0;
 
   if (toInsert.length > 0) {
     const payload = toInsert.map((row) => ({
@@ -112,25 +165,16 @@ export async function importStudents(input: {
       chinese_name: row.chineseName.length > 0 ? row.chineseName : null,
       application_number: row.applicationNumber,
       intake,
+      level,
     }));
-    const { error } = await supabase.from("students").insert(payload);
-    if (!error) {
-      added = payload.length;
-    } else if (error.code === "23505") {
-      for (const row of payload) {
-        const result = await supabase.from("students").insert(row);
-        if (!result.error) added += 1;
-        else if (result.error.code === "23505") alreadyFromRace += 1;
-        else return { error: writeError(result.error) };
-      }
-    } else {
-      return { error: writeError(error) };
-    }
+    const inserted = await insertStudentRows(supabase, payload);
+    if (inserted.error) return { error: inserted.error };
+    added = inserted.added;
   }
 
   const tally = tallyRoster(classified, invalidCount);
   tally.added = added;
-  tally.alreadyThere += alreadyFromRace;
+  tally.alreadyThere += Math.max(0, toInsert.length - added);
   revalidatePath("/admin/students");
   revalidatePath("/admin/schedule");
   return { summary: formatImportSummary(tally) };

@@ -340,8 +340,8 @@ export const shellCopy: PhraseMap = {
   "copy.sectionsPage": ["Sections page", "部分頁面"],
   "copy.sectionsConfigured": ["This exam uses sections — question sets are configured on the", "這個考試使用部分——題組設定在"],
   "copy.qrHelp": [
-    "Create QR codes downloads a PDF for this intake. Students who already started are skipped. A student who has not started gets a new code, and any earlier code for them stops working. Download PDF uses the current codes and does not replace them.",
-    "建立二維碼會下載這個入學期的 PDF。已開始的學生會被略過。尚未開始的學生會得到新碼，他們較早的碼會失效。下載 PDF 會使用目前的碼，不會更換。",
+    "Choose students and how many labels each one gets. The preview does not create or replace any code. Download creates or replaces a code for each selected student who has not started. Students who already started keep their code and are left off the sheet. Extra copies use the same code.",
+    "選擇學生和每位學生的標籤數量。預覽不會建立或更換任何二維碼。下載會為尚未開始的已選學生建立或更換二維碼。已開始的學生會保留原來的二維碼，不會印在這張紙上。複本使用同一個二維碼。",
   ],
   "copy.codesLeave": [
     "QR codes are waiting for a database update. You can leave this page until that update is applied.",
@@ -365,4 +365,6 @@ export const shellCopy: PhraseMap = {
   "copy.keyboardSymbols": ["Symbols", "符號"],
   "copy.insert": ["Insert", "插入"],
   "copy.cancel": ["Cancel", "取消"],
+  "copy.modePre": ["Pre S1 admission", "小一入學"],
+  "copy.modeTransfer": ["Transfer student", "插班生"],
 };

@@ -23,10 +23,14 @@ import {
 } from "./importRoster";
 import { composeIntake, formatIntakeLabel } from "./intakeLabel";
 import { readRosterFile } from "./readSheet";
+import { YearLevelField } from "./YearLevelField";
+import type { ExamMode } from "@/app/admin/examMode";
+import { PRE_S1_LEVEL, type YearLevel } from "@/app/admin/examMode";
 
-export function ImportRosterForm() {
+export function ImportRosterForm({ mode = "pre-s1" }: { mode?: ExamMode }) {
   const [year, setYear] = useState("");
   const [month, setMonth] = useState("");
+  const [level, setLevel] = useState<YearLevel>(mode === "transfer" ? "S1" : PRE_S1_LEVEL);
   const [rows, setRows] = useState<RosterInputRow[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
   const [existing, setExisting] = useState<string[]>([]);
@@ -49,7 +53,7 @@ export function ImportRosterForm() {
     let cancelled = false;
     setChecking(true);
     setLookupError(null);
-    void listIntakeNumbers(intake).then((result) => {
+    void listIntakeNumbers(intake, level).then((result) => {
       if (cancelled) return;
       setChecking(false);
       if (result.error) {
@@ -62,7 +66,7 @@ export function ImportRosterForm() {
     return () => {
       cancelled = true;
     };
-  }, [intake]);
+  }, [intake, level]);
 
   const preview: ClassifiedRosterRow[] = classifyRosterRows(rows, new Set(existing));
   const tally = tallyRoster(preview);
@@ -96,6 +100,7 @@ export function ImportRosterForm() {
       try {
         const result = await importStudents({
           intake: intakeNow,
+          level,
           rows: rows.map((row) => ({
             applicationNumber: row.applicationNumber,
             name: row.name,
@@ -106,7 +111,7 @@ export function ImportRosterForm() {
           setImportError(result.error);
           return;
         }
-        const fresh = await listIntakeNumbers(intakeNow);
+        const fresh = await listIntakeNumbers(intakeNow, level);
         if (fresh.numbers) setExisting(fresh.numbers);
         setSummary(result.summary ?? null);
       } catch {
@@ -118,6 +123,7 @@ export function ImportRosterForm() {
   return (
     <div className="flex max-w-4xl flex-col gap-6">
       <IntakeFields year={year} month={month} onYear={setYear} onMonth={setMonth} idPrefix="import-intake" />
+      <YearLevelField mode={mode} id="import-level" value={level} onChange={(value) => setLevel(value as YearLevel)} named={false} />
       {intake ? (
         <p className="text-sm text-foreground"><TText text={formatIntakeLabel(intake) ?? ""} /></p>
       ) : (

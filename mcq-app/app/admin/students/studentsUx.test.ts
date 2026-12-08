@@ -96,6 +96,7 @@ test("a manual student can be saved with a Chinese name", () => {
     chinese_name: "陳大文",
     application_number: "0101",
     intake: "2027-09",
+    level: "Pre S1",
   });
 });
 

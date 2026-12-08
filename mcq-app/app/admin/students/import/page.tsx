@@ -1,11 +1,14 @@
 import { T } from "@/app/admin/T";
 import Link from "next/link";
 
+import { currentExamMode } from "@/app/admin/exams/examInsert";
+
 import { ImportRosterForm } from "../ImportRosterForm";
 
 export const instant = false;
 
-export default function ImportStudentsPage() {
+export default async function ImportStudentsPage() {
+  const mode = await currentExamMode();
   return (
     <main className="space-y-8">
       <div className="max-w-2xl space-y-2">
@@ -15,7 +18,7 @@ export default function ImportStudentsPage() {
         <h1 className="text-2xl"><T id="shell.copy.import" /></h1>
         <p className="text-sm text-muted-foreground"><T id="students.page.importIntro" /></p>
       </div>
-      <ImportRosterForm />
+      <ImportRosterForm mode={mode} />
     </main>
   );
 }
