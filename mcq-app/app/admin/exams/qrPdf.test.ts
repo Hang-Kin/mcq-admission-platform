@@ -10,12 +10,14 @@ import { fileURLToPath } from "node:url";
 import jsQR from "jsqr";
 import { PDFDict, PDFDocument, PDFName, PDFRawStream, StandardFonts } from "pdf-lib";
 import { PNG } from "pngjs";
+import { create, toBuffer } from "qrcode";
 
 import {
   layoutLabelSheet,
   mmToPt,
   PAGE_HEIGHT_MM,
   PAGE_WIDTH_MM,
+  QR_SIZE_MM,
   type LabelStudent,
 } from "./labelSheet.ts";
 import { transferQrPayload } from "./transferQr.ts";
@@ -189,6 +191,64 @@ test("thirteen labels need two A4 pages and the link stays out of the text", asy
   assert.ok(Math.abs(widthMm - PAGE_WIDTH_MM) < 0.05, String(widthMm));
   assert.ok(Math.abs(heightMm - PAGE_HEIGHT_MM) < 0.05, String(heightMm));
   assert.equal(loaded.getTitle(), "QR codes");
+});
+
+function whiteBorderPixels(samples: Uint8Array, width: number, channels: number): number {
+  const row = Math.floor(width / 2) * width * channels;
+  let border = 0;
+  while (border < width) {
+    const index = row + border * channels;
+    const red = samples[index] ?? 0;
+    const green = channels === 1 ? red : (samples[index + 1] ?? 0);
+    const blue = channels === 1 ? red : (samples[index + 2] ?? 0);
+    if (red < 250 || green < 250 || blue < 250) break;
+    border += 1;
+  }
+  return border;
+}
+
+test("the PDF draws a 28 mm QR and the quiet zone stays two modules", async () => {
+  const pdf = await buildSheet({ fontBytes, cards: [card(1)] });
+  const content = pageContent(pdf);
+  const expectedPt = mmToPt(QR_SIZE_MM);
+  const scales = [...content.matchAll(/([0-9.]+) 0 0 ([0-9.]+) 0 0 cm/g)].map((match) => ({
+    width: Number(match[1]),
+    height: Number(match[2]),
+  }));
+  assert.ok(
+    scales.some((scale) => Math.abs(scale.width - expectedPt) < 0.05 && Math.abs(scale.height - expectedPt) < 0.05),
+    JSON.stringify({ expectedPt, scales }),
+  );
+
+  const decoded = await embeddedQrText(pdf);
+  assert.deepEqual(decoded, [secretUrl]);
+
+  const loaded = await PDFDocument.load(pdf);
+  let embedded: { width: number; samples: Uint8Array; channels: number } | null = null;
+  for (const [, object] of loaded.context.enumerateIndirectObjects()) {
+    if (!(object instanceof PDFRawStream)) continue;
+    if (String(object.dict.get(PDFName.of("Subtype"))) !== "/Image") continue;
+    const width = Number(object.dict.lookup(PDFName.of("Width")));
+    const space = String(object.dict.get(PDFName.of("ColorSpace")));
+    embedded = {
+      width,
+      samples: inflateSync(object.contents),
+      channels: space === "/DeviceGray" ? 1 : 3,
+    };
+    break;
+  }
+  assert.ok(embedded);
+  const modules = create(secretUrl, { errorCorrectionLevel: "M" }).modules.size;
+  const border = whiteBorderPixels(embedded.samples, embedded.width, embedded.channels);
+  const fraction = border / embedded.width;
+  const twoModules = 2 / (modules + 4);
+  assert.ok(Math.abs(fraction - twoModules) < 0.015, `${border}/${embedded.width} vs ${twoModules}`);
+
+  const reference = PNG.sync.read(
+    await toBuffer(secretUrl, { type: "png", errorCorrectionLevel: "M", margin: 2, width: 280 }),
+  );
+  const referenceBorder = whiteBorderPixels(reference.data, reference.width, 4);
+  assert.ok(Math.abs(border / embedded.width - referenceBorder / reference.width) < 0.01);
 });
 
 test("twelve labels stay on one page", async () => {

@@ -20,9 +20,13 @@ export const LABEL_WIDTH_MM = 96.5;
 export const LABEL_HEIGHT_MM = 42.5;
 
 export const LABEL_PAD_MM = 4;
-export const QR_SIZE_MM = 35;
+/** Drawn QR square. 28 mm is 80% of the previous 35 mm, and the two-module quiet zone scales with it. */
+export const QR_SIZE_MM = 28;
+/** Gap from that square to the right edge of the label. */
 export const QR_QUIET_MM = 2;
 export const TEXT_QR_GAP_MM = 2;
+/** Text still clears the previous 35 mm square, so names and the year level stay put. */
+const TEXT_QR_RESERVE_MM = 35;
 
 export const ENGLISH_START_PT = 12;
 export const CHINESE_START_PT = 13;
@@ -120,7 +124,7 @@ export function pageSizePt(): { width: number; height: number } {
 }
 
 export function textColumnWidthMm(): number {
-  return LABEL_WIDTH_MM - LABEL_PAD_MM - TEXT_QR_GAP_MM - QR_SIZE_MM - QR_QUIET_MM;
+  return LABEL_WIDTH_MM - LABEL_PAD_MM - TEXT_QR_GAP_MM - TEXT_QR_RESERVE_MM - QR_QUIET_MM;
 }
 
 export function parseCopies(value: unknown): number | null {
