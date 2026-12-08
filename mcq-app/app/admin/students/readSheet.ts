@@ -1,7 +1,10 @@
 import { strFromU8, unzipSync } from "fflate";
 import Papa from "papaparse";
 
+import type { ExamMode } from "@/app/admin/examMode";
+
 import { mapRosterSheet, type RosterInputRow } from "./importRoster";
+import { mapTransferSheet, type TransferInputRow } from "./importTransfer";
 
 const MAX_SHEET_BYTES = 5_000_000;
 const MAX_COLUMNS = 80;
@@ -10,7 +13,11 @@ export type SheetResult =
   | { ok: true; rows: RosterInputRow[] }
   | { ok: false; error: string };
 
-type GridRow = { line: number; cells: string[] };
+export type TransferSheetResult =
+  | { ok: true; rows: TransferInputRow[] }
+  | { ok: false; error: string };
+
+type GridRow = { line: number; cells: string[]; numeric: boolean[] };
 
 function decodeXml(value: string): string {
   return value
@@ -68,7 +75,7 @@ function digitIndex(value: string): number | null {
 function cellText(
   cellXml: string,
   strings: string[],
-): { index: number; text: string } | null {
+): { index: number; text: string; numeric: boolean } | null {
   const ref = /\br="([^"]+)"/.exec(cellXml)?.[1] ?? "";
   const type = /\bt="([^"]+)"/.exec(cellXml)?.[1] ?? "";
   const index = ref ? columnIndex(ref) : -1;
@@ -79,18 +86,18 @@ function cellText(
     while ((match = pattern.exec(cellXml))) {
       parts.push(decodeXml(match[1] ?? ""));
     }
-    return { index, text: parts.join("") };
+    return { index, text: parts.join(""), numeric: false };
   }
 
   const raw = /<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/.exec(cellXml)?.[1];
-  if (raw == null) return { index, text: "" };
+  if (raw == null) return { index, text: "", numeric: false };
   const value = decodeXml(raw);
   if (type === "s") {
     const stringIndex = digitIndex(value);
-    if (stringIndex == null) return { index, text: value };
-    return { index, text: strings[stringIndex] ?? "" };
+    if (stringIndex == null) return { index, text: value, numeric: false };
+    return { index, text: strings[stringIndex] ?? "", numeric: false };
   }
-  return { index, text: value };
+  return { index, text: value, numeric: type === "" || type === "n" };
 }
 
 function worksheetRows(xml: string, strings: string[]): GridRow[] {
@@ -105,6 +112,7 @@ function worksheetRows(xml: string, strings: string[]): GridRow[] {
     const line = lineAttr ? digitIndex(lineAttr) ?? fallbackLine : fallbackLine;
     fallbackLine += 1;
     const cells = new Map<number, string>();
+    const numeric = new Map<number, boolean>();
     let nextIndex = 0;
     const cellPattern = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
     let cellMatch: RegExpExecArray | null;
@@ -114,15 +122,22 @@ function worksheetRows(xml: string, strings: string[]): GridRow[] {
       if (!parsed) continue;
       const index = parsed.index >= 0 ? parsed.index : nextIndex;
       nextIndex = index + 1;
-      if (index >= 0 && index < MAX_COLUMNS) cells.set(index, parsed.text);
+      if (index >= 0 && index < MAX_COLUMNS) {
+        cells.set(index, parsed.text);
+        if (parsed.numeric) numeric.set(index, true);
+      }
     }
     const width = Math.min(
       MAX_COLUMNS,
       Math.max(0, ...cells.keys(), -1) + 1,
     );
     const values = Array.from({ length: width }, () => "");
+    const flags = Array.from({ length: width }, () => false);
     for (const [index, value] of cells) values[index] = value;
-    rows.push({ line: Number.isFinite(line) ? line : fallbackLine, cells: values });
+    for (const [index, flag] of numeric) {
+      if (index < width) flags[index] = flag;
+    }
+    rows.push({ line: Number.isFinite(line) ? line : fallbackLine, cells: values, numeric: flags });
   }
   return rows;
 }
@@ -143,7 +158,7 @@ function sheetPath(files: Record<string, Uint8Array>): string | null {
   return Object.keys(files).find((path) => /xl\/worksheets\/sheet\d+\.xml$/.test(path)) ?? null;
 }
 
-function readXlsx(bytes: Uint8Array): SheetResult {
+function readXlsx(bytes: Uint8Array, mode: ExamMode): SheetResult | TransferSheetResult {
   let files: Record<string, Uint8Array>;
   try {
     files = unzipSync(bytes);
@@ -159,6 +174,7 @@ function readXlsx(bytes: Uint8Array): SheetResult {
   );
   if (grid.length === 0) return { ok: false, error: "The file has no rows." };
   const [headerRow, ...dataRows] = grid;
+  if (mode === "transfer") return mapTransferSheet(headerRow?.cells ?? [], dataRows);
   return mapRosterSheet(headerRow?.cells ?? [], dataRows);
 }
 
@@ -168,7 +184,39 @@ function cellString(value: unknown): string | null {
   return null;
 }
 
-function readCsv(bytes: Uint8Array): SheetResult {
+function readTransferCsv(bytes: Uint8Array): TransferSheetResult {
+  const text = new TextDecoder("utf-8").decode(bytes).replace(/^\uFEFF/, "");
+  const parsed = Papa.parse<unknown[]>(text, {
+    header: false,
+    skipEmptyLines: false,
+    dynamicTyping: false,
+  });
+  const fatal = parsed.errors.find((error) => error.type === "Quotes");
+  if (fatal) return { ok: false, error: "Could not read that CSV file." };
+  const grid: GridRow[] = [];
+  for (let index = 0; index < parsed.data.length; index += 1) {
+    const row = parsed.data[index];
+    if (!Array.isArray(row)) {
+      return { ok: false, error: "A cell was read as a number. The code must stay text." };
+    }
+    const cells: string[] = [];
+    for (const value of row) {
+      const textValue = cellString(value);
+      if (textValue == null) {
+        return { ok: false, error: "A cell was read as a number. The code must stay text." };
+      }
+      cells.push(textValue);
+    }
+    if (cells.every((cell) => cell.trim() === "")) continue;
+    grid.push({ line: index + 1, cells, numeric: cells.map(() => false) });
+  }
+  if (grid.length === 0) return { ok: false, error: "The file has no rows." };
+  const [headerRow, ...dataRows] = grid;
+  return mapTransferSheet(headerRow?.cells ?? [], dataRows);
+}
+
+function readCsv(bytes: Uint8Array, mode: ExamMode): SheetResult | TransferSheetResult {
+  if (mode === "transfer") return readTransferCsv(bytes);
   const text = new TextDecoder("utf-8").decode(bytes).replace(/^\uFEFF/, "");
   const parsed = Papa.parse<unknown[]>(text, {
     header: false,
@@ -200,12 +248,18 @@ function readCsv(bytes: Uint8Array): SheetResult {
   );
 }
 
-export function readRosterFile(name: string, bytes: Uint8Array): SheetResult {
+export function readRosterFile(name: string, bytes: Uint8Array, mode: "transfer"): TransferSheetResult;
+export function readRosterFile(name: string, bytes: Uint8Array, mode?: "pre-s1"): SheetResult;
+export function readRosterFile(
+  name: string,
+  bytes: Uint8Array,
+  mode: ExamMode = "pre-s1",
+): SheetResult | TransferSheetResult {
   if (bytes.byteLength > MAX_SHEET_BYTES) {
     return { ok: false, error: "The file is larger than 5 MB." };
   }
   const lower = name.trim().toLowerCase();
-  if (lower.endsWith(".csv")) return readCsv(bytes);
-  if (lower.endsWith(".xlsx")) return readXlsx(bytes);
+  if (lower.endsWith(".csv")) return readCsv(bytes, mode);
+  if (lower.endsWith(".xlsx")) return readXlsx(bytes, mode);
   return { ok: false, error: "Upload a .xlsx or .csv file." };
 }

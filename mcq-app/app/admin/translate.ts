@@ -28,6 +28,16 @@ const NUMBER_NAMES = new Set([
   "added",
   "already",
   "errors",
+  "row",
+  "read",
+  "valid",
+  "warnings",
+  "s1",
+  "s2",
+  "s3",
+  "s4",
+  "s5",
+  "s6",
 ]);
 
 type Entry = {
