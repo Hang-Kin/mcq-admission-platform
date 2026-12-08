@@ -3,7 +3,9 @@ import test from "node:test";
 
 import {
   assignLabelSlots,
+  estimateMeasure,
   LABEL_HEIGHT_MM,
+  LABEL_PAD_MM,
   LABEL_WIDTH_MM,
   LABELS_PER_PAGE,
   layoutLabelSheet,
@@ -15,6 +17,8 @@ import {
   PAGE_WIDTH_MM,
   parseCopies,
   parseSkip,
+  QR_QUIET_MM,
+  QR_SIZE_MM,
   ROW_BANDS_MM,
   sessionQrUrl,
   textColumnWidthMm,
@@ -133,6 +137,70 @@ test("copies share one url and stay inside 1 to 24", () => {
   assert.equal(parseSkip(11), 11);
   assert.equal(parseSkip(12), null);
   assert.equal(sessionQrUrl("https://school.test/", "abc"), "https://school.test/session/abc");
+});
+
+test("the QR square is 28 mm and the text stays on the 35 mm column", () => {
+  assert.equal(QR_SIZE_MM, 28);
+  assert.equal(QR_SIZE_MM / 35, 0.8);
+  assert.equal(QR_QUIET_MM, 2);
+  assert.equal(textColumnWidthMm(), 53.5);
+
+  const laid = layoutLabelSheet(
+    [
+      student("a", 1, {
+        englishName: "Ada Wong",
+        chineseName: "陳大文",
+        applicationNumber: "0101",
+        level: "Pre S1",
+      }),
+      student("b", 1, {
+        englishName: "Alexandra Christopher Jonathan Montgomery-Worthington the Third of Hong Kong",
+        chineseName: "歐陽非常非常長的中文名字用來檢查不會撞到二維碼",
+        applicationNumber: "2408",
+        level: "S3",
+      }),
+    ],
+    {
+      skipFirst: 0,
+      startEachStudentInNewColumn: false,
+      cutGuides: false,
+      measure: estimateMeasure,
+    },
+  );
+  const first = laid.pages[0]?.labels[0];
+  const second = laid.pages[0]?.labels[1];
+  assert.ok(first && second);
+  // Baselines and line breaks are the ones produced when the text column still cleared a 35 mm QR.
+  assert.equal(first.xMm, MARGIN_LEFT_MM);
+  assert.equal(first.yMm, MARGIN_TOP_MM);
+  assert.equal(first.widthMm, LABEL_WIDTH_MM);
+  assert.equal(first.heightMm, LABEL_HEIGHT_MM);
+  assert.equal(first.qr.sizeMm, 28);
+  assert.equal(first.qr.xMm, first.xMm + LABEL_WIDTH_MM - QR_QUIET_MM - QR_SIZE_MM);
+  assert.equal(first.qr.yMm, first.yMm + (LABEL_HEIGHT_MM - QR_SIZE_MM) / 2);
+  assert.equal(first.qr.xMm + first.qr.sizeMm, first.xMm + LABEL_WIDTH_MM - QR_QUIET_MM);
+  assert.deepEqual(
+    first.lines.map((line) => [line.role, line.text, line.sizePt, line.xMm, line.baselineFromTopMm]),
+    [
+      ["english", "Ada Wong", 12, first.xMm + LABEL_PAD_MM, 29.4525],
+      ["chinese", "陳大文", 13, first.xMm + LABEL_PAD_MM, 37.031875],
+      ["number", "0101", 14, first.xMm + LABEL_PAD_MM, 43.95111111111111],
+      ["level", "Pre S1", 24, first.xMm + LABEL_PAD_MM, 54.405],
+    ],
+  );
+  assert.deepEqual(
+    second.lines.map((line) => [line.role, line.text, line.sizePt, line.xMm, line.baselineFromTopMm]),
+    [
+      ["english", "Alexandra Christopher Jonathan Montgo", 8, second.xMm + LABEL_PAD_MM, 71.635],
+      ["chinese", "歐陽非常非常長的中文名字", 12.5, second.xMm + LABEL_PAD_MM, 78.02777777777777],
+      ["chinese", "用來檢查不會撞到二維碼", 12.5, second.xMm + LABEL_PAD_MM, 83.09895833333333],
+      ["number", "2408", 14, second.xMm + LABEL_PAD_MM, 86.45111111111112],
+      ["level", "S3", 24, second.xMm + LABEL_PAD_MM, 96.90499999999999],
+    ],
+  );
+  assert.equal(second.qr.sizeMm, 28);
+  assert.equal(second.qr.xMm - second.xMm, first.qr.xMm - first.xMm);
+  assert.equal(second.qr.yMm - second.yMm, first.qr.yMm - first.yMm);
 });
 
 test("text stays to the left of the QR box", () => {
