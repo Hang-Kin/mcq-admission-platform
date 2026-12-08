@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-import { importStudents, listIntakeNumbers } from "./actions";
+import { importStudents, listIntakeNumbers, listTransferIntake } from "./actions";
 import { IntakeFields } from "./IntakeFields";
 import {
   classifyRosterRows,
@@ -21,8 +21,16 @@ import {
   type ClassifiedRosterRow,
   type RosterInputRow,
 } from "./importRoster";
+import {
+  classifyTransferRows,
+  formatTransferSummary,
+  transferStats,
+  type ExistingTransferStudent,
+  type TransferInputRow,
+} from "./importTransfer";
 import { composeIntake, formatIntakeLabel } from "./intakeLabel";
 import { readRosterFile } from "./readSheet";
+import { TransferPreview } from "./TransferPreview";
 import { YearLevelField } from "./YearLevelField";
 import type { ExamMode } from "@/app/admin/examMode";
 import { PRE_S1_LEVEL, type YearLevel } from "@/app/admin/examMode";
@@ -32,8 +40,10 @@ export function ImportRosterForm({ mode = "pre-s1" }: { mode?: ExamMode }) {
   const [month, setMonth] = useState("");
   const [level, setLevel] = useState<YearLevel>(mode === "transfer" ? "S1" : PRE_S1_LEVEL);
   const [rows, setRows] = useState<RosterInputRow[]>([]);
+  const [transferRows, setTransferRows] = useState<TransferInputRow[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
   const [existing, setExisting] = useState<string[]>([]);
+  const [transferExisting, setTransferExisting] = useState<ExistingTransferStudent[]>([]);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [summary, setSummary] = useState<string | null>(null);
@@ -44,6 +54,7 @@ export function ImportRosterForm({ mode = "pre-s1" }: { mode?: ExamMode }) {
   const intake = composeIntake(year, month);
 
   useEffect(() => {
+    if (mode === "transfer") return;
     if (!intake) {
       setExisting([]);
       setLookupError(null);
@@ -66,7 +77,33 @@ export function ImportRosterForm({ mode = "pre-s1" }: { mode?: ExamMode }) {
     return () => {
       cancelled = true;
     };
-  }, [intake, level]);
+  }, [intake, level, mode]);
+
+  useEffect(() => {
+    if (mode !== "transfer") return;
+    if (!intake) {
+      setTransferExisting([]);
+      setLookupError(null);
+      setChecking(false);
+      return;
+    }
+    let cancelled = false;
+    setChecking(true);
+    setLookupError(null);
+    void listTransferIntake(intake).then((result) => {
+      if (cancelled) return;
+      setChecking(false);
+      if (result.error) {
+        setLookupError(result.error);
+        setTransferExisting([]);
+        return;
+      }
+      setTransferExisting(result.students ?? []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [intake, mode]);
 
   const preview: ClassifiedRosterRow[] = classifyRosterRows(rows, new Set(existing));
   const tally = tallyRoster(preview);
@@ -74,6 +111,10 @@ export function ImportRosterForm({ mode = "pre-s1" }: { mode?: ExamMode }) {
     rows.length > 0
       ? `${tally.added} to add, ${tally.alreadyThere} already there, ${tally.errors} ${tally.errors === 1 ? "error" : "errors"}`
       : null;
+  const transferPreview = mode === "transfer" ? classifyTransferRows(transferRows, transferExisting) : [];
+  const transferSummary =
+    transferRows.length > 0 ? formatTransferSummary(transferStats(transferPreview), "preview") : null;
+  const chosenRows = mode === "transfer" ? transferRows.length : rows.length;
 
   async function handleFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -81,8 +122,18 @@ export function ImportRosterForm({ mode = "pre-s1" }: { mode?: ExamMode }) {
     setSummary(null);
     setImportError(null);
     setRows([]);
+    setTransferRows([]);
     if (!file) return;
     const bytes = new Uint8Array(await file.arrayBuffer());
+    if (mode === "transfer") {
+      const result = readRosterFile(file.name, bytes, "transfer");
+      if (!result.ok) {
+        setFileError(result.error);
+        return;
+      }
+      setTransferRows(result.rows);
+      return;
+    }
     const result = readRosterFile(file.name, bytes);
     if (!result.ok) {
       setFileError(result.error);
@@ -92,27 +143,46 @@ export function ImportRosterForm({ mode = "pre-s1" }: { mode?: ExamMode }) {
   }
 
   function handleImport() {
-    if (!intake || rows.length === 0 || checking || lookupError || isPending) return;
+    if (!intake || chosenRows === 0 || checking || lookupError || isPending) return;
     setImportError(null);
     setSummary(null);
     const intakeNow = intake;
+    const transferNow = transferRows;
     startTransition(async () => {
       try {
-        const result = await importStudents({
-          intake: intakeNow,
-          level,
-          rows: rows.map((row) => ({
-            applicationNumber: row.applicationNumber,
-            name: row.name,
-            chineseName: row.chineseName ?? "",
-          })),
-        });
+        const result = mode === "transfer"
+          ? await importStudents({
+              intake: intakeNow,
+              mode: "transfer",
+              rows: transferNow.map((row) => ({
+                line: row.line,
+                applicationNumber: row.applicationNumber,
+                name: row.name,
+                chineseName: row.chineseName,
+                level: row.level,
+                applicationNumberNumeric: row.applicationNumberNumeric,
+              })),
+            })
+          : await importStudents({
+              intake: intakeNow,
+              level,
+              rows: rows.map((row) => ({
+                applicationNumber: row.applicationNumber,
+                name: row.name,
+                chineseName: row.chineseName ?? "",
+              })),
+            });
         if (result.error) {
           setImportError(result.error);
           return;
         }
-        const fresh = await listIntakeNumbers(intakeNow, level);
-        if (fresh.numbers) setExisting(fresh.numbers);
+        if (mode === "transfer") {
+          const fresh = await listTransferIntake(intakeNow);
+          if (fresh.students) setTransferExisting(fresh.students);
+        } else {
+          const fresh = await listIntakeNumbers(intakeNow, level);
+          if (fresh.numbers) setExisting(fresh.numbers);
+        }
         setSummary(result.summary ?? null);
       } catch {
         setImportError("Could not import these students. Try again.");
@@ -121,9 +191,13 @@ export function ImportRosterForm({ mode = "pre-s1" }: { mode?: ExamMode }) {
   }
 
   return (
-    <div className="flex max-w-4xl flex-col gap-6">
+    <div className={mode === "transfer" ? "flex min-w-0 max-w-4xl flex-col gap-6" : "flex max-w-4xl flex-col gap-6"}>
       <IntakeFields year={year} month={month} onYear={setYear} onMonth={setMonth} idPrefix="import-intake" />
-      <YearLevelField mode={mode} id="import-level" value={level} onChange={(value) => setLevel(value as YearLevel)} named={false} />
+      {mode === "transfer" ? (
+        <p className="max-w-xl text-sm text-muted-foreground"><T id="students.page.levelFromFile" /></p>
+      ) : (
+        <YearLevelField mode={mode} id="import-level" value={level} onChange={(value) => setLevel(value as YearLevel)} named={false} />
+      )}
       {intake ? (
         <p className="text-sm text-foreground"><TText text={formatIntakeLabel(intake) ?? ""} /></p>
       ) : (
@@ -139,14 +213,18 @@ export function ImportRosterForm({ mode = "pre-s1" }: { mode?: ExamMode }) {
           onChange={(event) => void handleFile(event)}
         />
         <p className="text-sm text-muted-foreground">
-          <T
-            id="students.page.columns"
-            values={{
-              code: CODE_HEADER,
-              english: ENGLISH_NAME_HEADER,
-              chinese: CHINESE_NAME_HEADER,
-            }}
-          />
+          {mode === "transfer" ? (
+            <T id="students.page.transferColumns" />
+          ) : (
+            <T
+              id="students.page.columns"
+              values={{
+                code: CODE_HEADER,
+                english: ENGLISH_NAME_HEADER,
+                chinese: CHINESE_NAME_HEADER,
+              }}
+            />
+          )}
         </p>
       </div>
 
@@ -154,7 +232,11 @@ export function ImportRosterForm({ mode = "pre-s1" }: { mode?: ExamMode }) {
       {lookupError ? <p className="text-sm text-destructive"><TText text={lookupError} /></p> : null}
       {checking ? <p className="text-sm text-muted-foreground"><T id="students.page.checking" /></p> : null}
 
-      {preview.length > 0 ? (
+      {mode === "transfer" && transferPreview.length > 0 ? (
+        <TransferPreview rows={transferPreview} summary={transferSummary ?? ""} />
+      ) : null}
+
+      {mode !== "transfer" && preview.length > 0 ? (
         <div className="space-y-3">
           <p className="text-sm text-foreground"><TText text={previewSummary ?? ""} /></p>
           <div className="max-h-[32rem] overflow-auto">
@@ -194,7 +276,7 @@ export function ImportRosterForm({ mode = "pre-s1" }: { mode?: ExamMode }) {
         className="h-12 px-8 text-base"
         pending={isPending}
         pendingLabel={tx("Importing…")}
-        disabled={!intake || rows.length === 0 || checking || Boolean(lookupError)}
+        disabled={!intake || chosenRows === 0 || checking || Boolean(lookupError)}
         onClick={handleImport}
       ><T id="shell.copy.import" /></Button>
     </div>

@@ -16,7 +16,9 @@ export default async function ImportStudentsPage() {
           <Link href="/admin/students" className="hover:underline"><T id="shell.nav.students" /></Link>
         </p>
         <h1 className="text-2xl"><T id="shell.copy.import" /></h1>
-        <p className="text-sm text-muted-foreground"><T id="students.page.importIntro" /></p>
+        <p className="text-sm text-muted-foreground">
+          <T id={mode === "transfer" ? "students.page.importIntroTransfer" : "students.page.importIntro"} />
+        </p>
       </div>
       <ImportRosterForm mode={mode} />
     </main>

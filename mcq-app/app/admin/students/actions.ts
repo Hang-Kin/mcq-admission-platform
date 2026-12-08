@@ -12,9 +12,17 @@ import {
   rowsToInsert,
   tallyRoster,
 } from "./importRoster";
+import {
+  classifyTransferRows,
+  formatTransferSummary,
+  normalizeTransferImportRows,
+  transferRowsToInsert,
+  transferStats,
+  type ExistingTransferStudent,
+} from "./importTransfer";
 import { INTAKE_RE } from "./intakeLabel";
 import { manualStudentInsert, parseManualStudent } from "./manualStudent";
-import { INTAKE_WAITING_WRITE, isMissingSchema, LEVEL_WAITING_WRITE } from "./schemaError";
+import { INTAKE_WAITING_WRITE, isMissingSchema, LEVEL_WAITING_READ, LEVEL_WAITING_WRITE } from "./schemaError";
 import { isYearLevel, PRE_S1_LEVEL, type YearLevel } from "@/app/admin/examMode";
 
 export type CreateStudentResult = { error?: string } | void;
@@ -122,11 +130,91 @@ function numbersFrom(data: Array<{ application_number?: unknown }> | null): stri
   );
 }
 
+export async function listTransferIntake(
+  intake: string,
+): Promise<{ students?: ExistingTransferStudent[]; error?: string }> {
+  if (!INTAKE_RE.test(intake)) return { error: "Choose an intake." };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("students")
+    .select("application_number, level")
+    .eq("intake", intake);
+  if (error) {
+    if (isMissingSchema(error)) return { error: LEVEL_WAITING_READ };
+    return { error: "Could not check this intake." };
+  }
+  const students = (data ?? []).flatMap((row) => {
+    const record = row as { application_number?: unknown; level?: unknown };
+    const applicationNumber =
+      typeof record.application_number === "string" ? record.application_number.trim() : "";
+    const level = typeof record.level === "string" ? record.level.trim() : "";
+    return applicationNumber ? [{ applicationNumber, level }] : [];
+  });
+  return { students };
+}
+
+async function importTransferStudents(input: {
+  intake: string;
+  rows: Array<{
+    line?: unknown;
+    applicationNumber?: unknown;
+    name?: unknown;
+    chineseName?: unknown;
+    level?: unknown;
+    applicationNumberNumeric?: unknown;
+  }>;
+}): Promise<ImportStudentsResult> {
+  const intake = INTAKE_RE.test(input.intake) ? input.intake : null;
+  if (!intake) return { error: "Choose an intake." };
+  if (!Array.isArray(input.rows) || input.rows.length === 0) {
+    return { error: "The file has no students." };
+  }
+  if (input.rows.length > MAX_IMPORT_ROWS) {
+    return { error: `Import ${MAX_IMPORT_ROWS} students or fewer at a time.` };
+  }
+
+  const normalized = normalizeTransferImportRows(input.rows);
+  if (normalized.rows.length === 0) {
+    if (normalized.invalid === 0) return { error: "The file has no students." };
+    return { summary: formatTransferSummary(transferStats([], normalized.invalid), "saved") };
+  }
+
+  const supabase = await createClient();
+  const listed = await listTransferIntake(intake);
+  if (listed.error) return { error: listed.error };
+  const classified = classifyTransferRows(normalized.rows, listed.students ?? []);
+  const toInsert = transferRowsToInsert(classified, intake);
+  let added = 0;
+  if (toInsert.length > 0) {
+    const inserted = await insertStudentRows(supabase, toInsert);
+    if (inserted.error) return { error: inserted.error };
+    added = inserted.added;
+  }
+
+  const stats = transferStats(classified, normalized.invalid);
+  const planned = stats.added;
+  stats.added = added;
+  stats.already += Math.max(0, planned - added);
+  revalidatePath("/admin/students");
+  revalidatePath("/admin/students/labels");
+  revalidatePath("/admin/schedule");
+  return { summary: formatTransferSummary(stats, "saved") };
+}
+
 export async function importStudents(input: {
   intake: string;
   level?: string;
-  rows: Array<{ applicationNumber: unknown; name: unknown; chineseName?: unknown }>;
+  mode?: "pre-s1" | "transfer";
+  rows: Array<{
+    applicationNumber: unknown;
+    name: unknown;
+    chineseName?: unknown;
+    level?: unknown;
+    line?: unknown;
+    applicationNumberNumeric?: unknown;
+  }>;
 }): Promise<ImportStudentsResult> {
+  if (input.mode === "transfer") return importTransferStudents(input);
   const intake = INTAKE_RE.test(input.intake) ? input.intake : null;
   if (!intake) return { error: "Choose an intake." };
   const level: YearLevel = isYearLevel(input.level) ? input.level : PRE_S1_LEVEL;

@@ -88,6 +88,60 @@ const phrases: PhraseMap = {
   "page.errorsWord": ["errors", "問題"],
   "page.summary": ["{added} added, {already} already there, {errors} {errorWord}", "已加入 {added} 位，{already} 位已存在，{errors} 個{errorWord}"],
   "page.missingHeader": ["{header} (or {alt})", "{header}（或 {alt}）"],
+  "page.importIntroTransfer": [
+    "Choose the intake, then upload a .xlsx or .csv file. The year level is read from 組別 for each student. The file needs 提交編號, 組別 and 英文姓名. 中文姓名 is optional. English Name and Full English name are still accepted. Extra columns are ignored.",
+    "請選擇入學期，然後上載 .xlsx 或 .csv 檔案。每位學生的年級從組別讀取。檔案需要提交編號、組別和英文姓名。中文姓名可留空。English Name 和 Full English name 仍然接受。多餘的欄會被忽略。",
+  ],
+  "page.transferColumns": [
+    "Columns used: 提交編號, 組別, 英文姓名, and 中文姓名. English Name, Full English name, and Chinese Name are still accepted. Extra columns are ignored. The year level comes from 組別.",
+    "使用的欄：提交編號、組別、英文姓名和中文姓名。English Name、Full English name 和 Chinese Name 仍然接受。多餘的欄會被忽略。年級來自組別。",
+  ],
+  "page.levelFromFile": [
+    "The year level is read from 組別 in the file. It is not chosen on this form.",
+    "年級從檔案的組別讀取，不是在這個表格選擇。",
+  ],
+  "page.transferHeaderError": [
+    "The file needs the columns 提交編號, 組別 and 英文姓名. Missing: {needed}. Headers found: {headers}. 中文姓名 is optional.",
+    "檔案需要提交編號、組別和英文姓名這些欄。缺少：{needed}。找到的標題：{headers}。中文姓名可留空。",
+  ],
+  "page.transferNone": ["(none)", "（無）"],
+  "page.transferPreviewSummary": [
+    "{read} rows read, {valid} valid, {warnings} with warnings, {errors} with errors. S1: {s1}, S2: {s2}, S3: {s3}, S4: {s4}, S5: {s5}, S6: {s6}. {added} to add, {already} already there.",
+    "讀取 {read} 列，{valid} 列有效，{warnings} 列有提示，{errors} 列有問題。S1：{s1}，S2：{s2}，S3：{s3}，S4：{s4}，S5：{s5}，S6：{s6}。{added} 位待加入，{already} 位已存在。",
+  ],
+  "page.transferSavedSummary": [
+    "{read} rows read, {valid} valid, {warnings} with warnings, {errors} with errors. S1: {s1}, S2: {s2}, S3: {s3}, S4: {s4}, S5: {s5}, S6: {s6}. {added} added, {already} already there.",
+    "讀取 {read} 列，{valid} 列有效，{warnings} 列有提示，{errors} 列有問題。S1：{s1}，S2：{s2}，S3：{s3}，S4：{s4}，S5：{s5}，S6：{s6}。已加入 {added} 位，{already} 位已存在。",
+  ],
+  "page.transferBlank": ["Row {row}, {column} is blank.", "第 {row} 列的{column}是空白。"],
+  "page.transferDigits": [
+    "Row {row}, 提交編號: {value} must be exactly 4 digits.",
+    "第 {row} 列，提交編號：{value} 必須剛好是 4 位數字。",
+  ],
+  "page.transferLevel": [
+    "Row {row}, 組別: {value} is not S1, S2, S3, S4, S5 or S6.",
+    "第 {row} 列，組別：{value} 不是 S1、S2、S3、S4、S5 或 S6。",
+  ],
+  "page.transferDuplicate": [
+    "Row {row}, 提交編號: {value} is repeated on rows {rows}.",
+    "第 {row} 列，提交編號：{value} 在這些列重複：{rows}。",
+  ],
+  "page.transferAlready": [
+    "Row {row}, 提交編號: {value} is already in this intake at {level}.",
+    "第 {row} 列，提交編號：{value} 在這個入學期的 {level} 已有。",
+  ],
+  "page.transferPadded": [
+    "Row {row}, 提交編號: {value} was read as a number and padded to {padded}. This is a warning, not an error.",
+    "第 {row} 列，提交編號：{value} 被讀成數字，已補成 {padded}。這是提示，不是錯誤。",
+  ],
+  "page.transferOtherFile": [
+    "Row {row}, 提交編號: {value} is also used at {levels} in this file. The number in brackets is the other Excel row. This is a warning, not an error.",
+    "第 {row} 列，提交編號：{value} 在這份檔案中亦用於 {levels}。括號內是另一列的列號。這是提示，不是錯誤。",
+  ],
+  "page.transferOtherSaved": [
+    "Row {row}, 提交編號: {value} is already used at {levels} in this intake. This is a warning, not an error.",
+    "第 {row} 列，提交編號：{value} 在這個入學期已用於其他年級：{levels}。這是提示，不是錯誤。",
+  ],
 };
 
 export const students: Record<Locale, Record<string, unknown>> = {
