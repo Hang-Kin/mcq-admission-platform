@@ -367,4 +367,18 @@ export const shellCopy: PhraseMap = {
   "copy.cancel": ["Cancel", "取消"],
   "copy.modePre": ["Pre S1 admission", "小一入學"],
   "copy.modeTransfer": ["Transfer student", "插班生"],
+  "copy.transferHome": [
+    "Transfer mode keeps student profiles and prints the labels for the written paper. Exams, questions, marking, and results stay in Pre S1 admission.",
+    "插班模式只保存學生資料，並列印筆試用的標籤。考試、題目、評分和成績留在小一入學。",
+  ],
+  "copy.transferBlockedTitle": ["Not used in Transfer mode", "插班模式不使用這個頁面"],
+  "copy.transferBlockedBody": [
+    "Transfer mode only keeps student profiles and prints labels. Switch to Pre S1 admission for exams, questions, marking, and results.",
+    "插班模式只處理學生資料和標籤。考試、題目、評分和成績請改回小一入學。",
+  ],
+  "copy.backHome": ["Back to home", "返回主頁"],
+  "copy.transferLabelsPreS1": [
+    "Transfer labels are printed from Transfer mode. Switch the header to Transfer student.",
+    "插班標籤要在插班模式列印。請把頁首改為插班生。",
+  ],
 };

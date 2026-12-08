@@ -1,4 +1,5 @@
 import { T } from "@/app/admin/T";
+import { transferGate } from "@/app/admin/transferGate";
 import Link from "next/link";
 
 import { createClient } from "@/lib/supabase/server";
@@ -14,6 +15,8 @@ export default async function NewQuestionPage({
 }: {
   searchParams: Promise<{ set?: string }>;
 }) {
+  const held = await transferGate("/admin/questions/new");
+  if (held) return held;
   const { set } = await searchParams;
   const supabase = await createClient();
   const { data: rows } = await supabase.from("questions").select("question_set");

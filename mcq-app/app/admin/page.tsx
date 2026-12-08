@@ -2,6 +2,9 @@ import { T, TText } from "@/app/admin/T";
 import Link from "next/link";
 import { connection } from "next/server";
 
+import { currentExamMode } from "@/app/admin/exams/examInsert";
+import { t } from "@/lib/i18n";
+
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/server";
 
@@ -48,6 +51,24 @@ function formatStart(startsAt: string): string {
 
 export default async function AdminHome() {
   await connection();
+  const mode = await currentExamMode();
+  if (mode === "transfer") {
+    return (
+      <main className="max-w-2xl space-y-4">
+        <h1 className="text-2xl"><T id="shell.nav.home" /></h1>
+        <p className="text-sm text-foreground">{t("shell.copy.transferHome", "en")}</p>
+        <p className="text-sm text-foreground">{t("shell.copy.transferHome", "zh-Hant")}</p>
+        <p className="flex flex-wrap gap-4 text-sm">
+          <Link href="/admin/students" className="text-primary underline-offset-4 hover:underline">
+            <T id="shell.item.studentList" />
+          </Link>
+          <Link href="/admin/students/labels" className="text-primary underline-offset-4 hover:underline">
+            <T id="shell.item.transferLabels" />
+          </Link>
+        </p>
+      </main>
+    );
+  }
   const nowMs = Date.now();
   const supabase = await createClient();
 

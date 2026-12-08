@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import type { ExamMode } from "@/app/admin/examMode";
 import { ShellText } from "@/components/nav-shell-text";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -23,12 +24,18 @@ const adminToolLinks = [
 export function AccountMenu({
   email,
   layout,
+  examMode = "pre-s1",
 }: {
   email: string;
   layout: "menu" | "list";
+  examMode?: ExamMode;
 }) {
   const router = useRouter();
   const label = email.trim();
+  const toolLinks =
+    examMode === "transfer"
+      ? adminToolLinks.filter((link) => link.href === "/protected")
+      : adminToolLinks;
 
   async function signOut() {
     const supabase = createClient();
@@ -53,7 +60,7 @@ export function AccountMenu({
         <p className="px-2 pb-1 pt-3 text-base font-medium text-primary-foreground">
           <ShellText id="shell.account.tools" />
         </p>
-        {adminToolLinks.map((link) => (
+        {toolLinks.map((link) => (
           <Link
             key={link.href}
             href={link.href}
@@ -93,7 +100,7 @@ export function AccountMenu({
         <DropdownMenuLabel>
           <ShellText id="shell.account.tools" />
         </DropdownMenuLabel>
-        {adminToolLinks.map((link) => (
+        {toolLinks.map((link) => (
           <DropdownMenuItem key={link.href} asChild>
             <Link href={link.href}>
               <ShellText id={link.labelKey} />

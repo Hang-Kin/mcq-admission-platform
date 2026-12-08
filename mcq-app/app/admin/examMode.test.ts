@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  TRANSFER_EXAM_REFUSED,
   defaultCopies,
   defaultStartNewColumn,
   examInMode,
+  examInsertMode,
   parseExamMode,
   studentInMode,
 } from "./examMode.ts";
@@ -33,6 +35,13 @@ test("a saved level filters each mode", () => {
   assert.equal(examInMode("pre-s1", "pre-s1", true), true);
   assert.equal(examInMode("transfer", "pre-s1", true), false);
   assert.equal(examInMode(null, "pre-s1", true), true);
+});
+
+test("transfer mode refuses to create an exam and does not write a mode", () => {
+  const refused = examInsertMode("transfer");
+  assert.deepEqual(refused, { error: TRANSFER_EXAM_REFUSED });
+  assert.equal("mode" in refused, false);
+  assert.equal(examInsertMode("pre-s1"), "pre-s1");
 });
 
 test("label defaults follow the mode", () => {

@@ -1,3 +1,5 @@
+import type { ExamMode } from "@/app/admin/examMode";
+
 export type NavMenuLink = {
   href: string;
   label: string;
@@ -174,6 +176,43 @@ export type MenuOutline = {
   label: string;
   groups: MenuOutlineGroup[];
 };
+
+const transferLabelsLink: NavMenuLink = {
+  href: "/admin/students/labels",
+  label: "Transfer labels",
+  labelKey: "shell.item.transferLabels",
+};
+
+/**
+ * Pre S1 keeps the full menu. Transfer mode keeps profiles and labels,
+ * and hides exams, questions, marking, results, and subject settings.
+ */
+export function staffNavForMode(mode: ExamMode): readonly NavSection[] {
+  if (mode !== "transfer") return staffNavMenu;
+  const home = staffNavMenu.find((section) => section.id === "home");
+  const students = staffNavMenu.find((section) => section.id === "students");
+  if (!home || !students) return staffNavMenu;
+  return [
+    {
+      ...home,
+      groups: [
+        {
+          id: "transferLabels",
+          label: "Labels",
+          labelKey: "shell.group.transferLabels",
+          items: [transferLabelsLink],
+        },
+      ],
+    },
+    {
+      ...students,
+      groups: students.groups.map((group) => ({
+        ...group,
+        items: [...group.items, transferLabelsLink],
+      })),
+    },
+  ];
+}
 
 /** The groups and items a menu would show. */
 export function renderMenuOutline(menu: readonly NavSection[] = staffNavMenu): MenuOutline[] {

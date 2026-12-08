@@ -19,6 +19,7 @@ const en = {
     exams: "Exams",
     students: "Students",
     results: "Results",
+    transferLabels: "Labels",
   },
   item: {
     checklistQuestions: "Questions",
@@ -33,6 +34,7 @@ const en = {
     createExam: "Create exam",
     studentList: "Student list",
     importStudents: "Import students",
+    transferLabels: "Transfer labels",
     resultsHome: "Scores and written answers",
   },
   settings: {
@@ -95,6 +97,7 @@ const zhHant = {
     exams: "考試",
     students: "學生",
     results: "成績",
+    transferLabels: "標籤",
   },
   item: {
     checklistQuestions: "題目",
@@ -109,6 +112,7 @@ const zhHant = {
     createExam: "新增考試",
     studentList: "學生名單",
     importStudents: "匯入學生",
+    transferLabels: "插班標籤",
     resultsHome: "分數與文字答案",
   },
   settings: {

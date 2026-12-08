@@ -2,6 +2,7 @@ import { T, TText } from "@/app/admin/T";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { transferGate } from "@/app/admin/transferGate";
 import { isHiddenAdminRoute } from "../hiddenRoutes";
 
 import {
@@ -36,7 +37,9 @@ const links = [
   },
 ];
 
-export default function AdvancedPage() {
+export default async function AdvancedPage() {
+  const held = await transferGate("/admin/advanced");
+  if (held) return held;
   if (isHiddenAdminRoute("/admin/advanced")) redirect("/admin");
 
   return (

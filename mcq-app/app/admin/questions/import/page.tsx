@@ -2,11 +2,15 @@ import { T } from "@/app/admin/T";
 import Link from "next/link";
 import { connection } from "next/server";
 
+import { transferGate } from "@/app/admin/transferGate";
+
 import { ImportForm } from "../ImportForm";
 
 export const instant = false;
 
 export default async function ImportQuestionsPage() {
+  const held = await transferGate("/admin/questions/import");
+  if (held) return held;
   await connection();
 
   return (

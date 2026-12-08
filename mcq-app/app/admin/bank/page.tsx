@@ -13,6 +13,8 @@ import { SettingsBody } from "../settings/SettingsBody";
 import { WaitingNote } from "./BankTrail";
 import { QuestionTabs } from "./QuestionTabs";
 import { isMissingSchema } from "./schemaError";
+import { transferGate } from "@/app/admin/transferGate";
+
 import { SUBJECTS } from "./subjects";
 
 export const instant = false;
@@ -22,6 +24,8 @@ export default async function QuestionBankPage({
 }: {
   searchParams: Promise<{ tab?: string }>;
 }) {
+  const held = await transferGate("/admin/bank");
+  if (held) return held;
   const { tab } = await searchParams;
   const settings = tab === "settings";
 

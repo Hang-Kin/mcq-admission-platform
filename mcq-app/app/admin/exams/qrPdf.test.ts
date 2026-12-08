@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import jsQR from "jsqr";
+import { PDFDict, PDFDocument, PDFName, PDFRawStream, StandardFonts } from "pdf-lib";
+import { PNG } from "pngjs";
 
 import {
   layoutLabelSheet,
@@ -38,6 +43,75 @@ function card(index: number, extra: Partial<QrCard> = {}): QrCard {
     url: secretUrl,
     ...extra,
   };
+}
+
+function countImages(pdf: PDFDocument): number {
+  let count = 0;
+  for (const [, object] of pdf.context.enumerateIndirectObjects()) {
+    const dict = object instanceof PDFRawStream ? object.dict : object instanceof PDFDict ? object : null;
+    if (!dict) continue;
+    if (String(dict.get(PDFName.of("Subtype"))) === "/Image") count += 1;
+  }
+  return count;
+}
+
+async function embeddedQrText(pdf: Uint8Array): Promise<string[]> {
+  const loaded = await PDFDocument.load(pdf);
+  const found: string[] = [];
+  for (const [, object] of loaded.context.enumerateIndirectObjects()) {
+    if (!(object instanceof PDFRawStream)) continue;
+    if (String(object.dict.get(PDFName.of("Subtype"))) !== "/Image") continue;
+    const width = object.dict.lookup(PDFName.of("Width"));
+    const height = object.dict.lookup(PDFName.of("Height"));
+    const space = String(object.dict.get(PDFName.of("ColorSpace")));
+    const w = Number(width);
+    const h = Number(height);
+    const raw = inflateSync(object.contents);
+    const channels = space === "/DeviceGray" ? 1 : 3;
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    for (let index = 0; index < w * h; index += 1) {
+      const source = index * channels;
+      const value = raw[source] ?? 0;
+      const red = channels === 1 ? value : (raw[source] ?? 0);
+      const green = channels === 1 ? value : (raw[source + 1] ?? 0);
+      const blue = channels === 1 ? value : (raw[source + 2] ?? 0);
+      rgba[index * 4] = red;
+      rgba[index * 4 + 1] = green;
+      rgba[index * 4 + 2] = blue;
+      rgba[index * 4 + 3] = 255;
+    }
+    const decoded = jsQR(rgba, w, h);
+    if (decoded) found.push(decoded.data);
+  }
+  return found;
+}
+
+function stablePdf(pdf: Uint8Array): string {
+  return Buffer.from(pdf).toString("latin1").replace(/\/ModDate \(D:[^)]+\)/g, "/ModDate (fixed)");
+}
+
+function darkPixelsInChineseBand(pdf: Uint8Array): number {
+  const dir = mkdtempSync(join(tmpdir(), "label-paint-"));
+  const file = join(dir, "sheet.pdf");
+  writeFileSync(file, pdf);
+  execFileSync("pdftoppm", ["-png", "-r", "144", "-f", "1", "-l", "1", file, join(dir, "page")]);
+  const image = PNG.sync.read(readFileSync(join(dir, "page-1.png")));
+  const scale = 144 / 25.4;
+  const x0 = Math.round(12 * scale);
+  const x1 = Math.round(60 * scale);
+  const y0 = Math.round(31 * scale);
+  const y1 = Math.round(41 * scale);
+  let dark = 0;
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      const index = (y * image.width + x) * 4;
+      const red = image.data[index] ?? 255;
+      const green = image.data[index + 1] ?? 255;
+      const blue = image.data[index + 2] ?? 255;
+      if (red < 80 && green < 80 && blue < 80) dark += 1;
+    }
+  }
+  return dark;
 }
 
 function pageContent(pdf: Uint8Array): string {
@@ -324,6 +398,74 @@ test("a character dropped from the reduced Noto file names the student", async (
       return true;
     },
   );
+});
+
+test("transfer copies share one QR image and a second download matches", async () => {
+  const students: LabelStudent[] = [1, 2].map((index) => ({
+    id: `s${index}`,
+    englishName: "CHAN TAI MAN",
+    chineseName: index === 1 ? "陳大文" : "",
+    applicationNumber: `100${index}`,
+    level: "S1",
+    qrUrl: `EN: CHAN TAI MAN\nZH: ${index === 1 ? "陳大文" : ""}\nNO: 100${index}`,
+    copies: 6,
+  }));
+  const pdf = await buildQrSheetPdf({
+    fontBytes,
+    students,
+    startEachStudentInNewColumn: true,
+  });
+  const loaded = await PDFDocument.load(pdf);
+  assert.equal(loaded.getPageCount(), 1);
+  assert.equal(countImages(loaded), 2);
+  const decoded = await embeddedQrText(pdf);
+  assert.deepEqual(decoded.sort(), [
+    "EN: CHAN TAI MAN\nZH: \nNO: 1002",
+    "EN: CHAN TAI MAN\nZH: 陳大文\nNO: 1001",
+  ]);
+  const again = await buildQrSheetPdf({
+    fontBytes,
+    students,
+    startEachStudentInNewColumn: true,
+  });
+  assert.equal(stablePdf(pdf), stablePdf(again));
+  assert.equal(Buffer.from(pdf).includes(Buffer.from("/session/")), false);
+  assert.equal(decoded.join("").includes("http"), false);
+});
+
+test("a third transfer student starts the next page", async () => {
+  const students: LabelStudent[] = [1, 2, 3].map((index) => ({
+    id: `s${index}`,
+    englishName: "CHAN TAI MAN",
+    chineseName: "陳大文",
+    applicationNumber: `100${index}`,
+    level: "S3",
+    qrUrl: `EN: CHAN TAI MAN\nZH: 陳大文\nNO: 100${index}`,
+    copies: 6,
+  }));
+  const pdf = await buildQrSheetPdf({
+    fontBytes,
+    students,
+    startEachStudentInNewColumn: true,
+  });
+  const loaded = await PDFDocument.load(pdf);
+  assert.equal(loaded.getPageCount(), 2);
+  assert.equal(countImages(loaded), 3);
+});
+
+test("a rare Hong Kong character still paints on the label", async () => {
+  const pdf = await buildQrSheetPdf({
+    fontBytes,
+    cards: [
+      card(1, {
+        name: "Ada Wong",
+        chineseName: "陳大文彧喆嬡堃𠜎㗎",
+        applicationNumber: "0101",
+      }),
+    ],
+  });
+  const dark = darkPixelsInChineseBand(pdf);
+  assert.ok(dark > 400, String(dark));
 });
 
 test("a Chinese character the font lacks names the student", async () => {

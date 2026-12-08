@@ -1,7 +1,8 @@
 import fontkit from "@pdf-lib/fontkit";
-import { PDFDocument, rgb, setFillingColor, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
+import { PDFDocument, rgb, setFillingColor, StandardFonts, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import { toBuffer } from "qrcode";
 
+import { subsetLabelFont } from "./fontSubset";
 import {
   layoutLabelSheet,
   mmToPt,
@@ -15,6 +16,8 @@ import {
 
 export const QR_FONT_FILE = "NotoSansHK-TC.otf";
 
+// pdf-lib paints with its own colour values. It cannot read the CSS variables in app/globals.css.
+// Printed labels stay black.
 const INK = rgb(0, 0, 0);
 
 export type QrCard = {
@@ -96,6 +99,31 @@ function pdfY(fromTopMm: number, pageHeightPt: number): number {
   return pageHeightPt - mmToPt(fromTopMm);
 }
 
+function fontCharacters(bytes: Uint8Array): Set<number> {
+  const face = fontkit.create(bytes) as { characterSet?: Iterable<number> };
+  return new Set(face.characterSet ?? []);
+}
+
+function unprintableNames(
+  students: LabelStudent[],
+  timesSet: ReadonlySet<number>,
+  notoSet: ReadonlySet<number>,
+): UnprintableStudent[] {
+  const unprintable: UnprintableStudent[] = [];
+  for (const student of students) {
+    const code = pdfPlainText(student.applicationNumber);
+    const english = pdfPlainText(student.englishName);
+    const chinese = pdfPlainText(student.chineseName);
+    const level = pdfPlainText(student.level);
+    const missing =
+      missingGlyphs(timesSet, `${code}${english}${level}`) + missingGlyphs(notoSet, chinese);
+    if (missing.length > 0) {
+      unprintable.push({ applicationNumber: code, name: english, chineseName: chinese, missing });
+    }
+  }
+  return unprintable;
+}
+
 export async function buildQrSheetPdf(input: {
   fontBytes: Uint8Array;
   students?: LabelStudent[];
@@ -115,31 +143,12 @@ export async function buildQrSheetPdf(input: {
   pdf.setTitle("QR codes");
   const times = await pdf.embedFont(StandardFonts.TimesRoman);
   const timesBold = await pdf.embedFont(StandardFonts.TimesRomanBold);
-  // NotoSansHK-TC.otf is already a static fonttools subset: Traditional Chinese,
-  // HKSCS, and Basic Latin. Subsetting that CFF font again while drawing writes
-  // outlines viewers cannot paint, so embed the file whole.
-  const noto = await pdf.embedFont(input.fontBytes, { subset: false });
   const timesSet = new Set(times.getCharacterSet());
-  const notoSet = new Set(noto.getCharacterSet());
-
-  const unprintable: UnprintableStudent[] = [];
-  for (const student of students) {
-    const code = pdfPlainText(student.applicationNumber);
-    const english = pdfPlainText(student.englishName);
-    const chinese = pdfPlainText(student.chineseName);
-    const level = pdfPlainText(student.level);
-    const missing =
-      missingGlyphs(timesSet, `${code}${english}${level}`) + missingGlyphs(notoSet, chinese);
-    if (missing.length > 0) {
-      unprintable.push({ applicationNumber: code, name: english, chineseName: chinese, missing });
-    }
-  }
+  // Check the full Noto file first. A later HarfBuzz subset must not hide a missing character.
+  const fullNoto = fontCharacters(input.fontBytes);
+  const unprintable = unprintableNames(students, timesSet, fullNoto);
   if (unprintable.length > 0) throw new QrUnprintableNameError(unprintable);
 
-  const measure: TextMeasure = (text, font, size) => {
-    const face = font === "noto" ? noto : font === "times-bold" ? timesBold : times;
-    return face.widthOfTextAtSize(text, size);
-  };
   const cleaned = students.map((student) => ({
     ...student,
     englishName: pdfPlainText(student.englishName),
@@ -147,6 +156,20 @@ export async function buildQrSheetPdf(input: {
     applicationNumber: pdfPlainText(student.applicationNumber),
     level: pdfPlainText(student.level),
   }));
+  // NotoSansHK-TC.otf is a CFF font. pdf-lib's own subset writes outlines that do not paint.
+  // HarfBuzz subsets it first, and the small font is embedded whole (subset: false).
+  const subsetBytes = await subsetLabelFont(
+    input.fontBytes,
+    cleaned.map((student) => student.chineseName).join(""),
+  );
+  const subsetNoto = fontCharacters(subsetBytes);
+  const dropped = unprintableNames(cleaned, timesSet, subsetNoto);
+  if (dropped.length > 0) throw new QrUnprintableNameError(dropped);
+  const noto = await pdf.embedFont(subsetBytes, { subset: false });
+  const measure: TextMeasure = (text, font, size) => {
+    const face = font === "noto" ? noto : font === "times-bold" ? timesBold : times;
+    return face.widthOfTextAtSize(text, size);
+  };
   const sheet = layoutLabelSheet(cleaned, {
     skipFirst: input.skipFirst ?? 0,
     startEachStudentInNewColumn: input.startEachStudentInNewColumn ?? false,
@@ -171,9 +194,23 @@ export async function buildQrSheetPdf(input: {
     pdf.addPage([width, height]);
     return pdf.save();
   }
+  const images = new Map<string, PDFImage>();
+  const imageFor = async (value: string) => {
+    const cached = images.get(value);
+    if (cached) return cached;
+    const png = await toBuffer(value, {
+      type: "png",
+      errorCorrectionLevel: "M",
+      margin: 2,
+      width: 280,
+    });
+    const image = await pdf.embedPng(png);
+    images.set(value, image);
+    return image;
+  };
   for (const laidOut of sheet.pages) {
     const page = pdf.addPage([width, height]);
-    drawPage(pdf, page, times, timesBold, noto, laidOut, height);
+    await drawPage(page, times, timesBold, noto, laidOut, height, imageFor);
   }
   return pdf.save();
 }
@@ -195,13 +232,13 @@ function sheetStudents(input: {
 }
 
 async function drawPage(
-  pdf: PDFDocument,
   page: PDFPage,
   times: PDFFont,
   timesBold: PDFFont,
   noto: PDFFont,
   laidOut: LaidOutSheet["pages"][number],
   pageHeightPt: number,
+  imageFor: (value: string) => Promise<PDFImage>,
 ) {
   const fontFor = (name: LabelFont) => (name === "noto" ? noto : name === "times-bold" ? timesBold : times);
   for (const guide of laidOut.guides) {
@@ -218,13 +255,7 @@ async function drawPage(
       drawLine(page, line, fontFor(line.font), pageHeightPt);
     }
     if (!label.qrUrl) continue;
-    const png = await toBuffer(label.qrUrl, {
-      type: "png",
-      errorCorrectionLevel: "M",
-      margin: 2,
-      width: 280,
-    });
-    const image = await pdf.embedPng(png);
+    const image = await imageFor(label.qrUrl);
     const size = mmToPt(label.qr.sizeMm);
     page.drawImage(image, {
       x: mmToPt(label.qr.xMm),

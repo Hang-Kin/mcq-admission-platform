@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { formatHongKongStamp } from "@/lib/hongKongTime";
 import { readServerPreferences } from "@/lib/preferences/server";
 import { createClient } from "@/lib/supabase/server";
+import { transferGate } from "@/app/admin/transferGate";
 
 import { deleteQuestion } from "./actions";
 import { DeleteQuestionButton } from "./DeleteQuestionButton";
@@ -35,6 +36,8 @@ export default async function AdminQuestionsPage({
 }: {
   searchParams: Promise<{ set?: string; unset?: string }>;
 }) {
+  const held = await transferGate("/admin/questions");
+  if (held) return held;
   const prefs = await readServerPreferences();
   const { set: setFilter, unset } = await searchParams;
   const filteringUnset = unset === "1";

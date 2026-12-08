@@ -1,4 +1,5 @@
 import { T, TText } from "@/app/admin/T";
+import { transferGate } from "@/app/admin/transferGate";
 import Link from "next/link";
 
 import { isMissingSubjectColumn, readQuestionSubject } from "@/components/mathText";
@@ -20,6 +21,8 @@ export default async function EditQuestionPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const held = await transferGate("/admin/questions");
+  if (held) return held;
   const { id } = await params;
   const supabase = await createClient();
   const {

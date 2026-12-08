@@ -1,4 +1,5 @@
 import { T, TText } from "@/app/admin/T";
+import { transferGate } from "@/app/admin/transferGate";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -25,6 +26,8 @@ export default async function TopicQuestionsPage({
 }: {
   params: Promise<{ subject: string; topic: string }>;
 }) {
+  const held = await transferGate("/admin/bank");
+  if (held) return held;
   const { subject: subjectParam, topic: topicParam } = await params;
   const subject = parseSubject(subjectParam);
   const topic = validateTopicName(decodeTopicParam(topicParam));

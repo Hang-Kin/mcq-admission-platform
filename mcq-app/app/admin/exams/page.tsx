@@ -7,12 +7,15 @@ import { formatHongKongStamp } from "@/lib/hongKongTime";
 import { readServerPreferences } from "@/lib/preferences/server";
 import { createClient } from "@/lib/supabase/server";
 
+import { transferGate } from "@/app/admin/transferGate";
 import { isHiddenAdminRoute } from "../hiddenRoutes";
 import { labels } from "../schedule/labels";
 
 export const instant = false;
 
 export default async function ExamsPage() {
+  const held = await transferGate("/admin/exams");
+  if (held) return held;
   if (isHiddenAdminRoute("/admin/exams")) redirect("/admin");
 
   const prefs = await readServerPreferences();

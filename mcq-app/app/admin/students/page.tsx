@@ -1,8 +1,11 @@
 import { T, TText } from "@/app/admin/T";
+import Link from "next/link";
 import { studentInMode } from "@/app/admin/examMode";
 import { currentExamMode } from "@/app/admin/exams/examInsert";
 import { readServerPreferences } from "@/lib/preferences/server";
 import { createClient } from "@/lib/supabase/server";
+
+import { Button } from "@/components/ui/button";
 
 import { formatAddedAt } from "./addedAt";
 import { createStudent } from "./actions";
@@ -43,7 +46,14 @@ export default async function AdminStudentsPage({
     <main className="space-y-8">
       <div className="max-w-2xl space-y-4">
         <h1 className="text-2xl"><T id="shell.nav.students" /></h1>
-        <ImportStudentsLink />
+        <div className="flex flex-wrap gap-3">
+          <ImportStudentsLink />
+          {mode === "transfer" ? (
+            <Button asChild size="lg" className="h-12 w-full px-8 text-base sm:w-fit">
+              <Link href="/admin/students/labels"><T id="students.page.transferLabelsLink" /></Link>
+            </Button>
+          ) : null}
+        </div>
         <p className="text-sm text-muted-foreground"><T id="students.page.intro" /></p>
       </div>
 

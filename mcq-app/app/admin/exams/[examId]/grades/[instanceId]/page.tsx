@@ -2,6 +2,7 @@ import { TText } from "@/app/admin/T";
 import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
+import { transferGate } from "@/app/admin/transferGate";
 
 import { labels } from "../../../../results/labels";
 import { UUID_RE } from "../../../../results/ids";
@@ -14,6 +15,8 @@ export default async function StudentGradePage({
   params: Promise<{ examId: string; instanceId: string }>;
 }) {
   const { examId, instanceId } = await params;
+  const held = await transferGate(`/admin/exams/${examId}/grades/${instanceId}`);
+  if (held) return held;
   if (!UUID_RE.test(examId) || !UUID_RE.test(instanceId)) {
     return (
       <main className="space-y-2">

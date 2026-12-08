@@ -25,6 +25,7 @@ import {
   type LabelStudent,
   type LaidOutLine,
 } from "@/app/admin/exams/labelSheet";
+import { LabelRasterPreview } from "@/app/admin/exams/LabelRasterPreview";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -66,6 +67,8 @@ export function LabelSheetEditor({
   error,
   message,
   onDownload,
+  rasterPreview = false,
+  showReplaceNote = true,
 }: {
   examId: string;
   mode: ExamMode;
@@ -75,6 +78,10 @@ export function LabelSheetEditor({
   error: string | null;
   message: string | null;
   onDownload: (settings: LabelSettings) => void;
+  /** Low-resolution pages for a large transfer sheet. Pre S1 keeps the vector preview. */
+  rasterPreview?: boolean;
+  /** The exam download replaces tokens. Transfer labels do not. */
+  showReplaceNote?: boolean;
 }) {
   const [settings, setSettings] = useState<LabelSettings>(() => initialLabelSettings(mode));
   const [ready, setReady] = useState(false);
@@ -263,6 +270,9 @@ export function LabelSheetEditor({
         </p>
       ) : null}
 
+      {rasterPreview ? (
+        <LabelRasterPreview sheet={sheet} />
+      ) : (
       <div className="space-y-6">
         {sheet.pages.map((page) => (
           <figure key={page.pageIndex} className="mx-auto w-full max-w-[210mm]">
@@ -333,8 +343,11 @@ export function LabelSheetEditor({
           </figure>
         ))}
       </div>
+      )}
 
-      <p className="text-sm text-muted-foreground"><T id="schedule.page.downloadNote" /></p>
+      {showReplaceNote ? (
+        <p className="text-sm text-muted-foreground"><T id="schedule.page.downloadNote" /></p>
+      ) : null}
       {students.some((student) => !student.qrUrl) ? (
         <p className="text-sm text-muted-foreground"><T id="schedule.page.placeholderNote" /></p>
       ) : null}

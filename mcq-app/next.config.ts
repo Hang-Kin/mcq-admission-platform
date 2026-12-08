@@ -18,6 +18,8 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   cacheComponents: true,
+  // HarfBuzz subset reads its wasm file from disk. Keep it out of the client bundle.
+  serverExternalPackages: ["subset-font", "harfbuzzjs", "fontverter"],
   experimental: {
     serverActions: {
       bodySizeLimit: "5mb",
