@@ -2,10 +2,10 @@
 -- NOT APPLIED. Do not run this file until it has been reviewed.
 -- Do not run it from a cloud agent. Do not run it against a live project.
 --
--- Number 032 is left unused on purpose. A parallel branch,
--- feature/qr-labels-transfer-mode, may add the next roster migration.
--- This file does not depend on that branch. It does not change label
--- printing, and it does not alter the roster table.
+-- Follows migration_032_student_level_and_exam_mode.sql, which is on main
+-- and is not applied. This file does not edit 032. It does not depend on
+-- 032. It does not change label printing, and it does not alter the
+-- students table.
 --
 -- Depends on migration_020 (the current exam_section_questions) and on
 -- questions.subject / the fraction type from migration_017. It does not
