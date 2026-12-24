@@ -17,6 +17,9 @@ const REAL_PAGES = new Set([
   "/admin/students",
   "/admin/students/import",
   "/admin/review",
+  "/staff/reception",
+  "/admin/reception/import",
+  "/admin/reception/backup-sheet",
 ]);
 
 test("menu config renders every group", () => {

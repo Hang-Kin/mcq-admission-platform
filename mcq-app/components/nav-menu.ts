@@ -127,6 +127,7 @@ export const staffNavMenu: NavSection[] = [
     href: "/admin/students",
     label: "Students",
     labelKey: "shell.nav.students",
+    extraHrefs: ["/staff/reception", "/admin/reception"],
     groups: [
       {
         id: "students",
@@ -138,6 +139,21 @@ export const staffNavMenu: NavSection[] = [
             href: "/admin/students/import",
             label: "Import students",
             labelKey: "shell.item.importStudents",
+          },
+          {
+            href: "/staff/reception",
+            label: "Reception",
+            labelKey: "shell.item.reception",
+          },
+          {
+            href: "/admin/reception/import",
+            label: "Reception import",
+            labelKey: "shell.item.receptionImport",
+          },
+          {
+            href: "/admin/reception/backup-sheet",
+            label: "Reception backup sheet",
+            labelKey: "shell.item.receptionBackup",
           },
         ],
       },
