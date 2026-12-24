@@ -29,9 +29,8 @@ waiting for a database update.
 
 1. Open Notepad (or any plain text field) first.
 2. Scan a letter QR. The scanner should type a URL and may send Enter.
-3. Confirm the last path segment is the 參考編號, two letters and four
-   digits, for example `KE1929`. The migration CHECK is `^[A-Z]{2}[0-9]{4}$`.
-   A six-digit token such as `KE192949` does not match that CHECK.
+3. Confirm the last path segment is the 參考編號, two letters and six
+   digits, for example `KE192949`. The migration CHECK is `^[A-Z]{2}[0-9]{6}$`.
 4. Then open `/staff/reception`, click the scan box, and scan again.
 5. Print from `/staff/reception/test-label` and scan the printed sticker
    back into Notepad. The three lines should be:

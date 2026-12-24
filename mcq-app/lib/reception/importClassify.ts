@@ -60,7 +60,7 @@ export type ReceptionPreviewCounts = {
 
 export const RECEPTION_PROBLEM_LABEL: Record<ReceptionProblem, string> = {
   blank: "Blank field",
-  bad_reference: "參考編號 must be 2 letters and 4 digits",
+  bad_reference: "參考編號 must be 2 letters and 6 digits",
   bad_application: "提交編號 must be 4 digits",
   duplicate_reference_in_file: "Duplicate 參考編號 in the file",
   duplicate_application_in_file: "Duplicate 提交編號 in the file",

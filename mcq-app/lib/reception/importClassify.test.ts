@@ -34,7 +34,7 @@ const students: ExistingReceptionStudent[] = [
     chineseName: "黃",
     intake: "2027-09",
     level: "Pre S1",
-    referenceNo: "KE1000",
+    referenceNo: "KE100001",
   },
 ];
 
@@ -57,7 +57,7 @@ test("a unique 提交編號 is a valid update, and a numeric cell is padded", ()
     [
       {
         line: 2,
-        referenceNo: " ke1929 ",
+        referenceNo: " ke192949 ",
         applicationNumber: "202",
         englishName: " Cy New ",
         chineseName: " 黃新 ",
@@ -68,7 +68,7 @@ test("a unique 提交編號 is a valid update, and a numeric cell is padded", ()
   );
   assert.equal(classified[0]?.outcome, "update");
   assert.equal(classified[0]?.applicationNumber, "0202");
-  assert.equal(classified[0]?.referenceNo, "KE1929");
+  assert.equal(classified[0]?.referenceNo, "KE192949");
   assert.equal(classified[0]?.studentId, "c");
 });
 
@@ -77,7 +77,7 @@ test("the same 提交編號 at two levels is a conflict and is not guessed", () 
     [
       {
         line: 2,
-        referenceNo: "KE1929",
+        referenceNo: "KE192949",
         applicationNumber: "0101",
         englishName: "Ada",
         chineseName: "陳",
@@ -97,7 +97,7 @@ test("duplicates, invalid codes, and a 參考編號 owned by someone else are co
     [
       {
         line: 2,
-        referenceNo: "KE1000",
+        referenceNo: "KE100001",
         applicationNumber: "0101",
         englishName: "Ada",
         chineseName: "",
@@ -113,7 +113,7 @@ test("duplicates, invalid codes, and a 參考編號 owned by someone else are co
       },
       {
         line: 4,
-        referenceNo: "KE2222",
+        referenceNo: "KE222222",
         applicationNumber: "0303",
         englishName: "Dee",
         chineseName: "",
@@ -121,7 +121,7 @@ test("duplicates, invalid codes, and a 參考編號 owned by someone else are co
       },
       {
         line: 5,
-        referenceNo: "KE2222",
+        referenceNo: "KE222222",
         applicationNumber: "0404",
         englishName: "Eve",
         chineseName: "",

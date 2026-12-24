@@ -1,7 +1,7 @@
-/** 參考編號: two letters and four digits, stored uppercase. */
-export const REFERENCE_NO_RE = /^[A-Z]{2}[0-9]{4}$/;
+/** 參考編號: two letters and six digits, stored uppercase. Example: KE192949. */
+export const REFERENCE_NO_RE = /^[A-Z]{2}[0-9]{6}$/;
 
-const REFERENCE_AT_END_RE = /[A-Za-z]{2}[0-9]{4}$/;
+const REFERENCE_AT_END_RE = /[A-Za-z]{2}[0-9]{6}$/;
 
 /**
  * Pull the 參考編號 out of a scanner string.

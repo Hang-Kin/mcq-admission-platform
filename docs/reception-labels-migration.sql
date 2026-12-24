@@ -8,8 +8,8 @@
 -- * UNIQUE index so two students cannot share one 參考編號.
 --   PostgreSQL UNIQUE allows many NULLs, so students without a 參考編號
 --   yet are still valid.
--- * CHECK: NULL, or exactly 2 letters + 4 digits, e.g. KE1929.
---   Pattern: ^[A-Z]{2}[0-9]{4}$. A six-digit token does not match.
+-- * CHECK: NULL, or exactly 2 letters + 6 digits, e.g. KE192949.
+--   Pattern: ^[A-Z]{2}[0-9]{6}$.
 -- * Does NOT change the live unique key
 --   students_intake_level_application_number_key
 --   on (intake, level, application_number).
@@ -65,7 +65,7 @@ alter table public.students
   add constraint students_reference_no_format
   check (
     reference_no is null
-    or reference_no ~ '^[A-Z]{2}[0-9]{4}$'
+    or reference_no ~ '^[A-Z]{2}[0-9]{6}$'
   );
 
 create unique index if not exists students_reference_no_key
