@@ -35,6 +35,9 @@ const en = {
     studentList: "Student list",
     importStudents: "Import students",
     transferLabels: "Transfer labels",
+    reception: "Reception",
+    receptionImport: "Reception import",
+    receptionBackup: "Reception backup sheet",
     resultsHome: "Scores and written answers",
   },
   settings: {
@@ -113,6 +116,9 @@ const zhHant = {
     studentList: "學生名單",
     importStudents: "匯入學生",
     transferLabels: "插班標籤",
+    reception: "接待處",
+    receptionImport: "接待匯入",
+    receptionBackup: "接待後備名單",
     resultsHome: "分數與文字答案",
   },
   settings: {

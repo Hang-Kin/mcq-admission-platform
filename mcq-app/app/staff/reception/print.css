@@ -1,0 +1,58 @@
+/* Reception sticker print. Black ink on white; CSS variables do not apply on paper. */
+.reception-label {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2mm;
+  background: #fff;
+  color: #000;
+  overflow: hidden;
+}
+
+.reception-label-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.reception-label-en,
+.reception-label-zh,
+.reception-label-no {
+  margin: 0;
+  line-height: 1.2;
+  word-break: break-word;
+}
+
+.reception-label img {
+  display: block;
+  image-rendering: pixelated;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .reception-print-root,
+  .reception-print-root * {
+    visibility: visible;
+  }
+
+  .reception-print-root {
+    position: absolute;
+    left: 0;
+    top: 0;
+  }
+
+  .reception-no-print {
+    display: none !important;
+  }
+
+  .reception-backup-sheet {
+    visibility: visible;
+  }
+
+  .reception-backup-sheet * {
+    visibility: visible;
+  }
+}
